@@ -6415,7 +6415,30 @@ async function boot(){
   }, 2600);
 }
 
-boot();
+
+/* 3D 起不来（手机低电量模式 / 内置浏览器禁用 WebGL）时，给一句人话，别留一片黑 */
+function showFatal(err){
+  try{
+    let hasGL = false;
+    try{
+      const cc = document.createElement('canvas');
+      hasGL = !!(cc.getContext('webgl') || cc.getContext('experimental-webgl'));
+    } catch (e) {}
+    const why = hasGL ? '页面初始化出错' : '这个浏览器没有开启 3D（WebGL）';
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;text-align:center;padding:26px;background:#050505;color:#e8c295;font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif;line-height:2.1;letter-spacing:.1em';
+    box.innerHTML = '<div style="max-width:560px">' +
+      '<div style="font-size:16px;margin-bottom:12px">贺卡打不开 · ' + why + '</div>' +
+      '<div style="font-size:13px;opacity:.8">① 先关掉手机「低电量模式」，下拉刷新<br>' +
+      '② 或者点右上角「···」→「在浏览器打开」，用系统自带浏览器再进一次</div>' +
+      '<div style="font-size:11px;opacity:.45;margin-top:18px;word-break:break-all">' + location.href + '</div>' +
+      '</div>';
+    document.body.appendChild(box);
+    if (window.console) console.warn('fatal:', err);
+  } catch (e) {}
+}
+
+boot().catch(showFatal);
 </script>
 </body>
 </html>
