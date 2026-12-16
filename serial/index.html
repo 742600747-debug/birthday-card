@@ -5783,18 +5783,49 @@ const CONNECTIONS = [
   [0,17]
 ];
 
+const HANDS_JS_SRCS = [
+  'https://fastly.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js',
+  'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js',
+  'https://unpkg.com/@mediapipe/hands@0.4.1675469240/hands.js',
+  'https://registry.npmmirror.com/@mediapipe/hands/0.4.1675469240/files/hands.js'
+];
+const MP_BASES = [
+  'https://fastly.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
+  'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
+  'https://unpkg.com/@mediapipe/hands@0.4.1675469240/',
+  'https://registry.npmmirror.com/@mediapipe/hands/0.4.1675469240/files/'
+];
+window.__MP_BASE = MP_BASES[0];
+window.__probeMpBase = async function(){
+  for (let bi = 0; bi < MP_BASES.length; bi++){
+    const b = MP_BASES[bi];
+    try{
+      const ctl = new AbortController();
+      const t = setTimeout(function(){ ctl.abort(); }, 4500);
+      const r = await fetch(b + 'hands.binarypb', { method: 'GET', mode: 'cors', signal: ctl.signal });
+      clearTimeout(t);
+      if (r.ok){ window.__MP_BASE = b; return b; }
+    }catch(e){}
+  }
+  return window.__MP_BASE;
+};
 let handsLibPromise = null;
 function loadHandsLib(){
   if (window.Hands) return Promise.resolve();
   if (!handsLibPromise){
-    handsLibPromise = new Promise(function (res, rej){
-      const s = document.createElement('script');
-      s.src = 'https://fastly.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js';
-      s.crossOrigin = 'anonymous';
-      s.onload = function (){ res(); };
-      s.onerror = function (){ rej(new Error('hands.js 加载失败')); };
-      document.head.appendChild(s);
-      setTimeout(function (){ if (!window.Hands) rej(new Error('hands.js 超时')); }, 16000);
+    handsLibPromise = new Promise(function (resolve, reject){
+      let i = 0;
+      function next(){
+        if (window.Hands) return resolve();
+        if (i >= HANDS_JS_SRCS.length) return reject(new Error('hands.js 全部源都失败'));
+        const s = document.createElement('script');
+        s.src = HANDS_JS_SRCS[i++];
+        s.onload = function(){ if (window.Hands) resolve(); else next(); };
+        s.onerror = function(){ next(); };
+        document.head.appendChild(s);
+      }
+      next();
+      setTimeout(function (){ if (!window.Hands) reject(new Error('hands.js 超时')); }, 15000);
     });
   }
   return handsLibPromise;
@@ -5828,8 +5859,9 @@ async function startCamera(){
       }
     }
 
+    try { await window.__probeMpBase(); } catch (e0) {}
     handsModel = new Hands({
-      locateFile: (file) => 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + file
+      locateFile: (file) => (window.__MP_BASE || MP_BASES[0]) + file
     });
     handsModel.setOptions({
       maxNumHands: 1,
@@ -5839,9 +5871,10 @@ async function startCamera(){
       selfieMode: true
     });
     handsModel.onResults(onHands);
+    try { await handsModel.initialize(); }
+    catch (e1) { setCamLabel('error'); toast('手势组件初始化失败 · 换系统浏览器再试一次'); return; }
     handState.ready = true;
     setCamLabel('live');
-    if (window.__showFab) window.__showFab();
     pumpHands();
     toast('手掌对着镜头张开就能开卡 · 握拳合上 · 手离镜头一臂远');
   } catch (err){
@@ -5850,12 +5883,19 @@ async function startCamera(){
   }
 }
 
+let mpSendFail = 0;
 async function pumpHands(){
   if (!handState.ready) return;
   if (video.readyState >= 2 && !sendBusy && performance.now() - lastSend > 34){
     sendBusy = true;
     lastSend = performance.now();
-    try{ await handsModel.send({ image: video }); } catch (e) {}
+    try{ await handsModel.send({ image: video }); mpSendFail = 0; }
+    catch(e){
+      if (++mpSendFail === 20){
+        setCamLabel('error');
+        if (typeof toast === 'function') toast('手势识别中断 · 刷新页面后再点「手势」');
+      }
+    }
     sendBusy = false;
   }
   requestAnimationFrame(pumpHands);
@@ -5880,8 +5920,8 @@ function onHands(results){
   const spread = (tips[0] + tips[1] + tips[2] + tips[3]) / 4;
 
   let g = 'none';
-  if (curl < 0.62 || (curl < 0.85 && spread > 1.85)) g = 'open';
-  else if (curl > 0.95 || spread < 1.58) g = 'fist';
+  if (curl < 0.60 && spread > 1.80) g = 'open';
+  else if (curl > 0.95 || spread < 1.60) g = 'fist';
   setGesture(g, true);
 }
 
@@ -5915,7 +5955,7 @@ function setGesture(g, hasHand){
     }
   }
 
-  if (now - handState.lastTrigger < 700) return;
+  if (now - handState.lastTrigger < 600) return;
   if ((handState.frames || 0) < 2) return;
 
   if (g === 'open' && hasHand && !state.open){
@@ -5970,14 +6010,14 @@ function updateHints(){
   const sub = $('#hintSub');
   const camOn = (typeof handState !== 'undefined') && !!handState.ready;
   if (state.chapters){
-    main.textContent = camOn ? '握拳，合上贺卡' : '点左下角「合上贺卡」收起';
+    main.textContent = camOn ? '握拳，合上贺卡' : '点左下角「贺卡」收起';
     sub.textContent = '章节会自动轮换 · 点照片可以放大';
   } else if (state.open){
-    main.textContent = camOn ? '握拳，合上贺卡' : '点左下角「合上贺卡」收起';
-    sub.textContent = camOn ? '拖动可以翻转 · 后面还有三个篇章' : '想用手势：点右上角「手势」开启摄像头';
+    main.textContent = camOn ? '握拳 → 合上 · 松手张开 → 打开' : '再点一下贺卡就能合上';
+    sub.textContent = camOn ? '手离镜头一臂远 · 掌心对着镜头' : '想用手势：点右上角「手势」开启摄像头';
   } else {
     main.textContent = camOn ? '张开手掌，打开贺卡' : '点一下贺卡打开';
-    sub.textContent = camOn ? '或者点一下贺卡 · 拖动可以旋转' : '想用手势开合：点右上角「手势」开启摄像头';
+    sub.textContent = camOn ? '然后握拳就能合上 · 手离镜头一臂远' : '想用手势开合：点右上角「手势」开启摄像头';
   }
   $('#hintBar').classList.toggle('hide', state.chapters);
 }
@@ -6459,30 +6499,6 @@ function showFatal(err){
 
 boot().catch(showFatal);
 
-/* 开合按钮：手势认不准、或摄像头根本没开，也能一键开合。
-   注意：按钮在脚本之后才解析，直接 getElementById 会拿到 null，必须重试绑定。 */
-(function(){
-  var fab = null, bound = false;
-  function syncFab(){ if (fab) fab.textContent = state.open ? '✕ 合上贺卡' : '打开贺卡'; }
-  function bind(){
-    if (!fab) fab = document.getElementById('cardFab');
-    if (fab && !bound){
-      bound = true;
-      fab.addEventListener('click', function(){
-        if (state.open) closeCard('fab'); else openCard('fab');
-        syncFab();
-        if (typeof updateHints === 'function') updateHints();
-      });
-      setInterval(syncFab, 500);
-      syncFab();
-    }
-    if (!bound) setTimeout(bind, 200);
-  }
-  bind();
-  window.__showFab = function(){ bind(); if (fab) fab.style.display = 'block'; syncFab(); };
-  (function waitFab(){ setTimeout(function(){ if ((typeof state !== 'undefined') && (state.unlocked || state.open)) window.__showFab(); else waitFab(); }, 1200); })();
-})();
-
 /* 预览面板的 × ：停流 + 收起，随时能退出摄像头 */
 (function(){
   function bindPip(){
@@ -6507,7 +6523,6 @@ boot().catch(showFatal);
   bindPip();
 })();
 </script>
-<button id="cardFab" style="position:fixed;left:16px;bottom:24px;z-index:70;display:none;padding:11px 18px;border-radius:999px;border:1px solid rgba(232,194,149,.55);background:rgba(18,14,11,.86);color:#e8c295;font:600 13px/1.2 Inter,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.12em;box-shadow:0 8px 24px rgba(0,0,0,.55)">✕ 合上贺卡</button>
 </body>
 </html>
 
