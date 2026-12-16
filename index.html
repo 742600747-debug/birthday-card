@@ -616,6 +616,9 @@ button{ font:inherit; color:inherit; }
   transition:opacity .5s ease;
 }
 #persona.on{ opacity:1; pointer-events:auto; }
+/* 没口令时：遮罩压得更实，底部「张开手掌」那行一并藏掉，避免误以为能直接开卡 */
+#persona.locked{ background:radial-gradient(ellipse at 50% 30%, rgba(255,186,120,.05), rgba(6,4,8,.985) 38%, rgba(3,2,4,.998) 72%); }
+body.is-locked #hintBar{ opacity:0; }
 .pn-card{
   position:relative;
   width:min(93vw, 392px); max-height:94vh; overflow-y:auto;
@@ -700,9 +703,105 @@ button{ font:inherit; color:inherit; }
   letter-spacing:.12em; color:rgba(246,227,196,.5);
 }
 .pn-hint{
-  margin:16px 0 0; text-align:center;
+  margin:16px 0 13px; text-align:center;
   font-family:var(--ui); font-size:10px; line-height:1.9;
   letter-spacing:.05em; color:rgba(246,227,196,.3);
+}
+
+/* ---- 口令：录入页的第三个输入框 + 管理员小入口 ---- */
+#pCode{ letter-spacing:.18em; text-transform:uppercase; }
+#pCode::placeholder{ letter-spacing:.05em; text-transform:none; }
+.pn-field.shake{ animation:pnShake .42s ease; }
+@keyframes pnShake{
+  0%,100%{ transform:translateX(0); }
+  22%{ transform:translateX(-6px); }
+  46%{ transform:translateX(5px); }
+  70%{ transform:translateX(-3px); }
+  86%{ transform:translateX(2px); }
+}
+/* 录入页右下角那颗小星星：点它进「审批 · 发口令」（管理员专用） */
+.pn-owner{
+  position:absolute; right:14px; bottom:8px;
+  background:none; border:0; padding:6px 8px; cursor:pointer;
+  font-family:var(--ui); font-size:15px; line-height:1; letter-spacing:0;
+  color:rgba(246,227,196,.30); transition:color .3s, transform .3s, text-shadow .3s;
+}
+.pn-owner:hover{ color:rgba(255,214,160,.95); transform:scale(1.12); text-shadow:0 0 14px rgba(255,190,120,.55); }
+
+/* ---- 申请口令的小链接 + 申请单 ---- */
+.pn-ask{
+  display:block; margin:-4px 0 0; padding:0; text-align:right;
+  background:none; border:0; cursor:pointer;
+  font-family:var(--ui); font-size:10px; letter-spacing:.08em;
+  color:rgba(232,194,149,.62); text-decoration:underline; text-underline-offset:3px;
+}
+.pn-ask:hover{ color:rgba(255,214,160,.9); }
+#pAskBox{
+  display:none; margin:14px 0 0; padding:14px 14px 12px; border-radius:14px;
+  border:1px dashed rgba(232,194,149,.3); background:rgba(255,196,130,.05);
+  text-align:center;
+}
+#pAskBox.on{ display:block; animation:pnIn .4s ease both; }
+.pn-askLabel{
+  margin:0 0 8px; font-family:var(--ui); font-size:10px; letter-spacing:.14em;
+  color:rgba(246,227,196,.5);
+}
+.pn-askCode{
+  margin:0; font-family:var(--ui); font-size:17px; font-weight:600;
+  letter-spacing:.1em; color:#ffe6bd; word-break:break-all;
+}
+.pn-askNote{
+  margin:9px 0 0; font-family:var(--ui); font-size:9.5px; line-height:1.85;
+  letter-spacing:.04em; color:rgba(246,227,196,.4);
+}
+#pAskCopy{
+  margin-top:10px; width:100%; justify-content:center;
+  padding:10px; font-size:11px; letter-spacing:.14em;
+}
+
+/* ==========================================================================
+   11. 管理员模式（口令生成器）
+      只给贺卡的管理员用：管理员密码 → 填名字年龄 → 得到口令
+   ========================================================================== */
+#gate{
+  position:fixed; inset:0; z-index:130;
+  display:grid; place-items:center; padding:18px;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(168,196,255,.10), rgba(7,7,11,.92) 46%, rgba(3,3,6,.98) 78%);
+  -webkit-backdrop-filter:blur(16px) saturate(1.04); backdrop-filter:blur(16px) saturate(1.04);
+  opacity:0; pointer-events:none; transition:opacity .45s ease;
+}
+#gate.on{ opacity:1; pointer-events:auto; }
+.gt-card{
+  position:relative;
+  width:min(93vw, 392px); max-height:94vh; overflow-y:auto;
+  padding:30px 24px 22px; border-radius:22px;
+  border:1px solid rgba(198,214,255,.20);
+  background:linear-gradient(180deg, rgba(26,28,40,.97), rgba(9,10,14,.99));
+  box-shadow:0 40px 90px rgba(0,0,0,.8), inset 0 1px 0 rgba(210,225,255,.06);
+  transform:translateY(16px) scale(.985);
+  transition:transform .5s cubic-bezier(.2,.9,.2,1);
+  scrollbar-width:none;
+}
+.gt-card::-webkit-scrollbar{ display:none; }
+#gate.on .gt-card{ transform:none; }
+.gt-close{
+  position:absolute; right:12px; top:12px; width:30px; height:30px;
+  border-radius:50%; border:0; cursor:pointer; font-size:13px;
+  background:rgba(255,255,255,.05); color:rgba(255,255,255,.45);
+}
+.gt-row{ display:flex; gap:10px; margin-top:16px; }
+.gt-row .btn{ flex:1; justify-content:center; padding:12px 10px; font-size:11.5px; letter-spacing:.14em; }
+.gt-out{ display:none; margin-top:20px; padding-top:18px; border-top:1px solid rgba(198,214,255,.12); text-align:center; }
+.gt-out.on{ display:block; animation:pnIn .45s ease both; }
+.gt-code{
+  margin:0; font-family:var(--ui); font-weight:600; font-size:29px;
+  letter-spacing:.14em; color:#ffe6bd; word-break:break-all;
+  text-shadow:0 0 26px rgba(255,196,130,.42);
+}
+.gt-note{
+  margin:10px 0 0; font-family:var(--ui); font-size:10.5px; line-height:1.9;
+  letter-spacing:.05em; color:rgba(246,227,196,.45);
 }
 </style>
 </head>
@@ -722,7 +821,6 @@ button{ font:inherit; color:inherit; }
 <header class="topbar">
   <div class="brand"><i></i><span>给 <b id="brandName" style="font-weight:500;letter-spacing:.06em;">Cecilia</b> · <b id="brandAge" style="font-weight:500;letter-spacing:.1em;">23</b> 岁</span></div>
   <div class="actions">
-    <button class="btn" id="personaBtn">✎ 名字</button>
     <button class="btn" id="camBtn"><span class="dot-live" id="camDot"></span><span id="camLabel">手势</span></button>
     <button class="btn on" id="musicBtn">声音</button>
     <button class="btn" id="chaptersBtn" hidden>章节</button>
@@ -889,19 +987,80 @@ button{ font:inherit; color:inherit; }
       </span>
     </label>
 
+    <!-- 口令：先点下面的「申请一个」拿到申请编号，把编号发给管理员，
+         管理员审批后回一串口令，填进来才能生成贺卡 -->
+    <label class="pn-field" id="pCodeField"><span>口令</span>
+      <span class="pn-wrap">
+        <input id="pCode" type="text" maxlength="16" placeholder="管理员审批后发给你的 8 位口令" autocomplete="off" spellcheck="false">
+      </span>
+    </label>
+    <button class="pn-ask" id="pAsk" type="button">还没有口令？点这里申请一个 →</button>
+
+    <!-- 申请单：显示这一份申请的编号，等管理员审批 -->
+    <div id="pAskBox">
+      <p class="pn-askLabel">把下面这行「申请编号」发给管理员</p>
+      <p class="pn-askCode" id="pAskCode">小雅·23·4K7Q</p>
+      <p class="pn-askNote">管理员审批后会回你一串 8 位口令；<br>填到上面的口令框，再点「生成贺卡」。<br>每次申请都会生成新的编号和新的口令。</p>
+      <button class="btn ghost" id="pAskCopy" type="button">复制申请编号</button>
+    </div>
+
     <div class="pn-row">
-      <button class="btn ghost" id="pCancel">先看看</button>
-      <button class="btn on" id="pApply">生成贺卡</button>
+      <button class="btn on" id="pApply">打开贺卡</button>
     </div>
 
-    <div class="pn-qr" id="pQr">
-      <img id="pQrImg" alt="专属二维码" />
-      <p>扫码或截图发给她 · 打开就是她自己的那份</p>
+    <p class="pn-hint">名字、年龄、口令只写在这一张卡上，不会保存、不会上传。</p>
+    <!-- 管理员专用：右下角这颗星星，点开要输管理员密码 -->
+    <button class="pn-owner" id="pOwner" type="button" title="管理员入口" aria-label="管理员入口">★</button>
+  </div>
+</div>
+
+<!-- 管理员模式：口令生成器（点录入页右下角「管理员」进入） -->
+<div id="gate" aria-hidden="true">
+  <div class="gt-card" role="dialog" aria-modal="true" aria-label="口令生成器">
+    <button class="gt-close" id="gClose" type="button" aria-label="关闭">✕</button>
+
+    <!-- 第一屏：管理员密码 -->
+    <div id="gPassView">
+      <p class="pn-kicker">管理员模式</p>
+      <h3 class="pn-title">输入管理员密码</h3>
+      <p class="pn-sub">这里可以把名字和年龄换成口令，只给贺卡的管理员使用</p>
+
+      <label class="pn-field"><span>管理员密码</span>
+        <span class="pn-wrap">
+          <input id="gPass" type="password" maxlength="32" placeholder="仅你本人知道" autocomplete="off">
+        </span>
+      </label>
+
+      <div class="gt-row">
+        <button class="btn on" id="gPassGo" type="button">进入</button>
+      </div>
     </div>
 
-    <button class="btn ghost" id="pEnter">进入贺卡 →</button>
+    <!-- 第二屏：生成口令 -->
+    <div id="gGenView" hidden>
+      <p class="pn-kicker">管理员模式</p>
+      <h3 class="pn-title">审批 · 发口令</h3>
+      <p class="pn-sub">把对方发来的「申请编号」粘进来，生成一串只对这一份申请有效的口令</p>
 
-    <p class="pn-hint">名字和年龄只写在这一张卡上，不会保存、不会上传。</p>
+      <label class="pn-field"><span>申请编号</span>
+        <span class="pn-wrap">
+          <input id="gApply" type="text" maxlength="40" placeholder="例如：小雅·23·4K7Q" autocomplete="off" spellcheck="false">
+        </span>
+      </label>
+
+      <div class="gt-row">
+        <button class="btn on" id="gMake" type="button">生成口令</button>
+      </div>
+
+      <div class="gt-out" id="gOut">
+        <p class="gt-code" id="gCode">····-····</p>
+        <p class="gt-note" id="gNote"></p>
+        <div class="gt-row">
+          <button class="btn ghost" id="gCopy" type="button">复制口令</button>
+          <button class="btn ghost" id="gCopyLink" type="button">复制专属链接</button>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -993,6 +1152,36 @@ const CONFIG = {
   ]
 };
 
+/* ============================================================================
+   ★★ 口令校验（管理员审批制）—— 生成贺卡前必须有一份你批准的口令
+   ----------------------------------------------------------------------------
+   流程像「申请 - 审批」：
+     ① 对方打开网页，填好名字和年龄，点「还没有口令？点这里申请一个」；
+        页面给他生成一份《申请编号》，例如  小雅·23·4K7Q
+        （后面的 4K7Q 是这次申请的随机码，所以每次申请都不一样）
+     ② 他把这行申请编号发给你（微信直接复制粘贴）；
+     ③ 你打开网页 → 顶栏那个很淡的「管理员」（或录入页右下角小字）→
+        输入下面的 adminPass → 把申请编号粘贴进去 → 生成 8 位口令；
+     ④ 你把口令回给他，他填进口令框，就能生成自己的那张贺卡了。
+
+   几条规则：
+     · 每次申请都会得到一个全新的编号、全新的口令（不是固定那一个）；
+     · 口令只对这一份申请有效：换名字、换年龄、换编号，都不一样；
+     · 改掉 secret 任意一个字符 = 全部旧口令作废（整体换锁）；
+     · 名字的大小写、空格、全角半角都会自动统一。
+
+   限制（说清楚）：这是纯前端校验，没有服务器记录，所以
+     「看得到所有申请、能随时封禁某一条」这类能力做不到——
+     申请单是通过微信发给你的，口令也是你手动回的；懂技术的人看源码理论上可逆推。
+     真需要后台审批台 + 一次性口令，得接 Cloudflare Workers 之类的服务。
+   ============================================================================ */
+const GATE = {
+  on: true,                        // ← 改成 false 即整体关闭口令（谁都能生成）
+  secret: 'cecilia-hbd-2026-1204', // ← 你的私钥：改这里等于旧口令全部作废
+  adminPass: 'cbr19960224',        // ← 管理员密码：进「审批 · 发口令」用，自己记牢
+  len: 8                           // 口令字符数（8 位显示成 K7F3-QX9M）
+};
+
 /* 可选：把你的照片直接预置进来（默认留空，全部由页面上传）
    例：const PRELOAD_PHOTOS = ['./photos/01.jpg', './photos/02.jpg'];
    相对路径以本 html 所在文件夹为基准。 */
@@ -1016,20 +1205,111 @@ function cnNumber(n){
   return String(n);
 }
 
+/* ---- 口令算法：纯前端、跨设备一致，不依赖网络和加密库 ---- */
+// 去掉了 0 / O / 1 / I，避免手抄认错
+const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function normName(s){
+  let out = String(s || '');
+  try { out = out.normalize('NFKC'); } catch (e) {}   // 全角字母数字转半角
+  return out.replace(/\s+/g, '').toLowerCase();
+}
+
+/* 4 位随机申请码：每次点「申请」都换一个，所以每次口令都不同 */
+function makeNonce(n){
+  n = n || 4;
+  let s = '';
+  for (let i = 0; i < n; i++) s += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  return s;
+}
+
+/* 申请编号 = 名字·年龄·随机码 —— 人能读、能复制、能粘贴 */
+function applyId(name, age, nonce){
+  return (name || '').trim() + '·' + (parseInt(age, 10) || '') + '·' + nonce;
+}
+
+/* 解析申请编号：容错 · - 空格 / , 、 等分隔符，也认「23岁」 */
+function parseApply(str){
+  const raw = String(str || '').trim();
+  if (!raw) return null;
+  const parts = raw.split(/[\s·•・,，、\/|]+/).filter(Boolean);
+  if (parts.length < 3) return null;
+  let ai = -1;                                  // 年龄那一段的位置
+  for (let i = 1; i < parts.length; i++){
+    const v = parseInt(String(parts[i]).replace(/[^\d]/g, ''), 10);
+    if (v > 0 && v < 130){ ai = i; break; }
+  }
+  if (ai < 1) return null;
+  const name = parts.slice(0, ai).join('').replace(/\s/g, '').slice(0, 12);
+  const age = parseInt(String(parts[ai]).replace(/[^\d]/g, ''), 10);
+  const nonce = String(parts[ai + 1] || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (!name || !nonce) return null;
+  return { name: name, age: age, nonce: nonce };
+}
+
+/* 名字 + 年龄 + 申请码 + secret → 8 位口令（K7F3-QX9M 这种形式） */
+function gateCode(name, age, nonce){
+  const src = normName(name) + '|' + (parseInt(age, 10) || 0) + '|' +
+              String(nonce || '').toUpperCase() + '|' + GATE.secret;
+  let h1 = 0x811c9dc5 >>> 0, h2 = 0x9e3779b9 >>> 0, h3 = 0x85ebca6b >>> 0;
+  for (let i = 0; i < src.length; i++){
+    const c = src.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+    h2 = (Math.imul(h2 ^ c, 2246822519) + (h1 >>> 11)) >>> 0;
+    h3 = (Math.imul(h3 ^ (c + i), 2654435761) + (h2 >>> 7)) >>> 0;
+  }
+  let out = '';
+  let x = (h1 ^ h2 ^ h3) >>> 0;
+  for (let i = 0; i < GATE.len; i++){
+    x = (Math.imul(x ^ (h2 >>> (i % 16) | (h3 << 3)), 2246822519) + (h1 >>> (i % 24)) + i) >>> 0;
+    out += CODE_ALPHABET[x % CODE_ALPHABET.length];
+  }
+  const half = Math.ceil(GATE.len / 2);
+  return out.slice(0, half) + '-' + out.slice(half);
+}
+
+/* 校验：忽略大小写、空格、横杠；必须带着这一份申请的编号才能算 */
+function codeOk(name, age, input, nonce){
+  if (!GATE.on) return true;
+  if (!nonce) return false;
+  const raw = String(input || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  if (!raw || raw.length !== GATE.len) return false;
+  return raw === gateCode(name, age, nonce).replace(/-/g, '');
+}
+
+/* 这一份申请存在本机（刷新不丢）；存不进去就退回内存变量 */
+let pendingApply = null;
+const APPLY_KEY = 'hbd_apply_v1';
+function saveApply(a){
+  pendingApply = a;
+  try { localStorage.setItem(APPLY_KEY, JSON.stringify(a)); } catch (e) {}
+}
+function loadApply(){
+  if (pendingApply) return pendingApply;
+  try {
+    const a = JSON.parse(localStorage.getItem(APPLY_KEY) || 'null');
+    if (a && a.nonce){ pendingApply = a; return a; }
+  } catch (e) {}
+  return null;
+}
+
 /* 文案底稿：改名字/年龄后从这里重新生成，避免一次次被替换掉 */
 const BASE_LINES = CONFIG.insideLines.slice();
 const BASE_CAPTIONS = CONFIG.captions.slice();
 
-/* 分享用的线上地址：本地双击打开时二维码指向线上版，线上打开时指向自己 */
-const SHARE_BASE = (/doubao\.link|feishu\.link/.test(location.hostname)
+/* 分享用的线上地址：本地双击打开(file://)时二维码指向线上兜底地址；
+   部署在任何 http/https 域名下（GitHub Pages、Netlify、豆包链接……）时指向自己 */
+const SHARE_BASE = (/^https?:$/.test(location.protocol)
   ? location.origin + location.pathname
   : 'https://4mmsmmujnf3xj.doubao.link/app/app_17m190teffw').replace(/\/+$/, '');
 
 /* 链接参数：?n=小花&a=24 —— 扫码进来的那一份直接就是她 */
-let PERSONA_FROM_URL = false;      // 带名字的链接进来 = 已经知道是谁，跳过录入页
+let URL_NONCE = '';                // 链接 ?k= 里带的随机码（口令就靠它校验）
+let PERSONA_FROM_URL = false;      // 带名字的链接进来 = 名字年龄已定，只差口令
 (function personalizeFromUrl(){
   const p = new URLSearchParams(location.search);
   const rawName = (p.get('n') || p.get('name') || '').trim();
+  const rawNonce = (p.get('k') || p.get('nonce') || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
   const rawAge  = parseInt(p.get('a') || p.get('age'), 10);
 
   if (rawName){
@@ -1037,6 +1317,7 @@ let PERSONA_FROM_URL = false;      // 带名字的链接进来 = 已经知道是
     CONFIG.name = rawName.slice(0, 12);
     CONFIG.insideGreeting = '亲爱的 ' + CONFIG.name + '，';
   }
+  if (rawNonce) URL_NONCE = rawNonce;
   if (rawAge > 0 && rawAge < 130){
     CONFIG.age = rawAge;
     CONFIG.insideLines[0] = cnNumber(CONFIG.age) + '岁，刚刚好 ——';
@@ -1081,11 +1362,13 @@ function applyPersona(rawName, rawAge){
 
   // 地址栏同步（file:// 下会抛错，忽略即可）
   try {
-    const qs = '?n=' + encodeURIComponent(CONFIG.name) + '&a=' + CONFIG.age;
+    const qs = '?n=' + encodeURIComponent(CONFIG.name) + '&a=' + CONFIG.age
+      + (URL_NONCE ? '&k=' + URL_NONCE : '');
     history.replaceState(null, '', qs);
   } catch (e) {}
 
-  return SHARE_BASE + '?n=' + encodeURIComponent(CONFIG.name) + '&a=' + CONFIG.age;
+  return SHARE_BASE + '?n=' + encodeURIComponent(CONFIG.name) + '&a=' + CONFIG.age
+    + (URL_NONCE ? '&k=' + URL_NONCE : '');
 }
 
 /* ============================ 2. 工具函数 ================================= */
@@ -1108,6 +1391,7 @@ function toast(msg){
 
 /* ============================ 全局状态 =================================== */
 const state = {
+  unlocked: false,      // 口令通过之前，贺卡和祝福语一律不出现
   open: false,          // 贺卡是否打开
   chapters: false,      // 是否进入章节视图
   chapter: 0,
@@ -1861,6 +2145,7 @@ let chapterTimer = null;
 let sway = 0;
 
 function openCard(source){
+  if (!state.unlocked){ openPersona(true); return; }   // 没口令：进不去祝福
   if (state.open) return;
   state.open = true;
   openTarget = 1;
@@ -2383,7 +2668,7 @@ const MELODY = [
 ];
 
 const Audio = {
-  ctx: null, master: null, reverb: null, playing: false,
+  ctx: null, master: null, sfx: null, reverb: null, playing: false,
   nodes: [], timers: [], loopTimer: null, beat: 0.44,
   pendingPlay: false,   // 手势还没到、歌先记着，等下一次触摸补播
   hinted: false         // 「轻点屏幕」的提示只说一次
@@ -2417,6 +2702,11 @@ function ensureAudio(){
   const wet = ctx.createGain();
   wet.gain.value = 0.42;
 
+  // 音效总线：蜡烛点亮这类小音效走这条，不受生日歌那条 master 音量影响
+  const sfx = ctx.createGain();
+  sfx.gain.value = 1;
+  sfx.connect(filter);
+
   master.connect(filter);
   filter.connect(ctx.destination);
   filter.connect(conv);
@@ -2425,6 +2715,7 @@ function ensureAudio(){
 
   Audio.ctx = ctx;
   Audio.master = master;
+  Audio.sfx = sfx;
   Audio.reverb = conv;
   return ctx;
 }
@@ -2617,35 +2908,44 @@ function stopMusic(){
 
 /* 小火花音：蜡烛逐一点亮 / 年龄浮现 */
 function softChime(i){
-  if (!state.audioOn || !Audio.ctx || !state.audioUnlocked) return;
+  if (!state.audioOn || !Audio.ctx) return;
   const ctx = Audio.ctx;
-  const scale = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.5];
+  if (ctx.state !== 'running'){ try { const r = ctx.resume(); if (r && r.then) r.then(() => {}); } catch (e) {} return; }
+  const bus = Audio.sfx || Audio.master;      // 走音效总线，生日歌那条路的音量不影响它
+  if (!bus) return;
+  const scale = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66];
   const f = scale[i % scale.length];
   const t = ctx.currentTime + 0.02;
-  const osc = ctx.createOscillator();
-  osc.type = 'sine';
-  osc.frequency.value = f;
-  const env = ctx.createGain();
-  env.gain.setValueAtTime(0.0001, t);
-  env.gain.exponentialRampToValueAtTime(0.09, t + 0.01);
-  env.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
-  osc.connect(env); env.connect(Audio.master);
-  osc.start(t); osc.stop(t + 1);
+  ['sine', 'triangle'].forEach((type, k) => {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.value = f * (k ? 2.004 : 1);
+    const env = ctx.createGain();
+    const peak = k ? 0.05 : 0.17;
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(peak, t + 0.012);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + (k ? 0.5 : 1.1));
+    osc.connect(env); env.connect(bus);
+    osc.start(t); osc.stop(t + (k ? 0.55 : 1.2));
+  });
 }
 
 function sparkleBurst(){
-  if (!state.audioOn || !Audio.ctx || !state.audioUnlocked) return;
+  if (!state.audioOn || !Audio.ctx) return;
+  const ctx = Audio.ctx;
+  if (ctx.state !== 'running') return;
+  const bus = Audio.sfx || Audio.master;
+  if (!bus) return;
   [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-    const ctx = Audio.ctx;
     const t = ctx.currentTime + i * 0.09;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.value = f;
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(0.08, t + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.13, t + 0.01);
     env.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
-    osc.connect(env); env.connect(Audio.master);
+    osc.connect(env); env.connect(bus);
     osc.start(t); osc.stop(t + 1.7);
   });
 }
@@ -2843,51 +3143,191 @@ function updateHints(){
 /* 录入页开关放在模块级：boot 打开第一屏时要用 */
 let openPersona = () => {};
 let closePersona = () => {};
+let closeGate = () => {};            // 管理员模式（审批 · 发口令）的开关
+let openGate = () => {};
 
 function bindUI(){
   // 录入页：openPersona(true) 为第一屏，openPersona(false) 为顶栏再编辑
   const pn = $('#persona');
-  openPersona = (auto) => {
-    const first = auto === true;
-    $('#pName').value = CONFIG.name;
-    $('#pAge').value = CONFIG.age;
-    $('#pQr').classList.remove('on');
-    $('#pEnter').classList.remove('on');
-    $('#pTitle').textContent = first ? '为谁做一张卡' : '换个名字';
-    $('#pSub').textContent = first
-      ? '写下名字和年龄，贺卡会立刻为她重做一版'
-      : '改完点「生成贺卡」，封面和祝福会一起换掉';
-    $('#pCancel').textContent = first ? '先看看' : '取消';
+  openPersona = () => {
+    if (!state.unlocked){
+      $('#pName').value = CONFIG.name;
+      $('#pAge').value = CONFIG.age;
+      $('#pCode').value = '';
+      $('#pCodeField').style.display = GATE.on ? '' : 'none';
+      $('#pAsk').style.display = GATE.on ? '' : 'none';
+      $('#pAskBox').classList.remove('on');
+      // 链接里带了随机码：名字年龄已经定好，只等口令，不用再申请
+      if (URL_NONCE){
+        $('#pTitle').textContent = '请输入口令';
+        $('#pSub').textContent = '给 ' + CONFIG.name + '（' + CONFIG.age + ' 岁）的贺卡，需要管理员给的 8 位口令';
+        $('#pAsk').style.display = 'none';
+        setTimeout(() => { try { $('#pCode').focus(); } catch (e) {} }, 320);
+      } else {
+        $('#pTitle').textContent = '为谁做一张卡';
+        $('#pSub').textContent = '填名字和年龄 → 申请一个编号 → 管理员审批后拿到口令';
+        setTimeout(() => { try { $('#pName').focus(); $('#pName').select(); } catch (e) {} }, 320);
+      }
+    }
     pn.classList.add('on');
+    if (!state.unlocked){ pn.classList.add('locked'); document.body.classList.add('is-locked'); }
     pn.setAttribute('aria-hidden', 'false');
-    setTimeout(() => { try { $('#pName').focus(); $('#pName').select(); } catch (e) {} }, 320);
   };
   closePersona = () => {
+    if (!state.unlocked) return;          // 没口令时这层关不掉，等于锁屏
     pn.classList.remove('on');
+    pn.classList.remove('locked');
+    document.body.classList.remove('is-locked');
     pn.setAttribute('aria-hidden', 'true');
   };
-  $('#personaBtn').addEventListener('click', () => { unlockAudio(); openPersona(false); });
-  $('#pCancel').addEventListener('click', closePersona);
-  pn.addEventListener('click', (e) => { if (e.target === pn) closePersona(); });
+  // 顶栏入口已去掉，只保留录入页右下角那颗星星
+  const pbTop = $('#personaBtn');
+  if (pbTop) pbTop.addEventListener('click', () => { unlockAudio(); openGate(); });
+  pn.addEventListener('click', (e) => { if (e.target === pn) closePersona(); });   // 没解锁时关不掉
 
+  /* 口令框抖动一下，提示输错了 */
+  const shakeCode = (msg) => {
+    const f = $('#pCodeField');
+    f.classList.remove('shake');
+    void f.offsetWidth;                 // 重排一次，让抖动动画能重复播放
+    f.classList.add('shake');
+    toast(msg || '口令不对');
+    try { $('#pCode').focus(); $('#pCode').select(); } catch (e) {}
+  };
+
+  /* ① 申请：生成一份带随机码的申请编号，等管理员审批 */
+  const doAsk = () => {
+    const nm = $('#pName').value.trim();
+    const ag = parseInt($('#pAge').value, 10);
+    if (!nm){ toast('先填名字'); try { $('#pName').focus(); } catch (e) {} return; }
+    if (!(ag > 0 && ag < 130)){ toast('年龄填 1–120 之间'); try { $('#pAge').focus(); } catch (e) {} return; }
+
+    const app = { name: nm, age: ag, nonce: makeNonce(4), ts: Date.now() };
+    saveApply(app);
+    $('#pAskCode').textContent = applyId(app.name, app.age, app.nonce);
+    $('#pAskBox').classList.add('on');
+    toast('申请已生成 · 把编号发给管理员');
+    try { $('#pAskBox').scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  };
+  $('#pAsk').addEventListener('click', doAsk);
+
+  /* ② 解锁：口令对得上，才允许进入贺卡；对不上，这层锁屏一直盖着 */
   const doApply = () => {
-    const url = applyPersona($('#pName').value, $('#pAge').value);
-    const qr = makeQR(url);
-    if (qr){
-      $('#pQrImg').src = qr;
-      $('#pQr').classList.add('on');
+    const nameIn = $('#pName').value.trim();
+    const ageIn = parseInt($('#pAge').value, 10);
+
+    if (!nameIn){ toast('先填名字'); return; }
+    if (!(ageIn > 0 && ageIn < 130)){ toast('年龄填 1–120 之间'); return; }
+
+    // 随机码有两个来源：链接里带的，或这台设备自己申请的那一份
+    let nonce = URL_NONCE;
+    if (GATE.on){
+      if (!nonce){
+        const app = loadApply();
+        if (!app){
+          toast('先点「申请一个」，把编号发给管理员');
+          return;
+        }
+        if (normName(app.name) !== normName(nameIn) || parseInt(app.age, 10) !== ageIn){
+          toast('名字或年龄和申请时不一样，请重新申请');
+          return;
+        }
+        nonce = app.nonce;
+      }
+      if (!codeOk(nameIn, ageIn, $('#pCode').value, nonce)){
+        shakeCode('口令不对 · 用管理员回给你的那一串');
+        return;
+      }
     }
-    $('#pEnter').classList.add('on');
-    toast('已生成：' + CONFIG.name + ' · ' + CONFIG.age + ' 岁');
+
+    if (!URL_NONCE && GATE.on) URL_NONCE = nonce || '';   // 让地址栏也带上随机码，这条链后面照样能用
+    applyPersona(nameIn, ageIn);
+    state.unlocked = true;               // 解锁：贺卡、章节、祝福语从这里才出现
+    closePersona();
+    unlockAudio();
+    toast('口令正确 · ' + CONFIG.name + '，' + CONFIG.age + ' 岁');
   };
   $('#pApply').addEventListener('click', doApply);
-  $('#pEnter').addEventListener('click', () => {
-    unlockAudio();
-    closePersona();                      // 底部提示条已经写着「张开手掌」，不再叠一个 toast
-  });
-  ['#pName', '#pAge'].forEach(sel => {
+  ['#pName', '#pAge', '#pCode'].forEach(sel => {
     $(sel).addEventListener('keydown', (e) => { if (e.key === 'Enter') doApply(); });
   });
+
+  // 管理员模式（审批 · 发口令）：管理员密码 → 粘贴申请编号 → 口令
+  const gt = $('#gate');
+  const gtOpen = () => {
+    $('#gPass').value = '';
+    $('#gGenView').hidden = true;
+    $('#gPassView').hidden = false;
+    $('#gOut').classList.remove('on');
+    $('#gApply').value = '';
+    gt.classList.add('on');
+    gt.setAttribute('aria-hidden', 'false');
+    setTimeout(() => { try { $('#gPass').focus(); } catch (e) {} }, 300);
+  };
+  const gtClose = () => {
+    gt.classList.remove('on');
+    gt.setAttribute('aria-hidden', 'true');
+  };
+  closeGate = gtClose;
+  openGate = gtOpen;
+  $('#pOwner').addEventListener('click', gtOpen);
+  $('#gClose').addEventListener('click', gtClose);
+  gt.addEventListener('click', (e) => { if (e.target === gt) gtClose(); });
+
+  $('#gPassGo').addEventListener('click', () => {
+    if ($('#gPass').value.trim() !== GATE.adminPass){
+      toast('管理员密码不对');
+      try { $('#gPass').select(); } catch (e) {}
+      return;
+    }
+    $('#gPassView').hidden = true;
+    $('#gGenView').hidden = false;
+    // 自己这台设备刚申请过的编号，自动带进来，省一次粘贴
+    const local = loadApply();
+    if (local && !$('#gApply').value) $('#gApply').value = applyId(local.name, local.age, local.nonce);
+    try { $('#gApply').focus(); $('#gApply').select(); } catch (e) {}
+  });
+  $('#gPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#gPassGo').click(); });
+
+  const gtMake = () => {
+    const app = parseApply($('#gApply').value);
+    if (!app){
+      toast('申请编号看不懂 · 让对方把整行重新复制一次');
+      return;
+    }
+    const code = gateCode(app.name, app.age, app.nonce);
+    const link = SHARE_BASE + '?n=' + encodeURIComponent(app.name) + '&a=' + app.age + '&k=' + app.nonce;
+    $('#gCode').textContent = code;
+    $('#gNote').innerHTML =
+      '申请人：<b style="color:#ffe6bd">' + app.name + '</b> · ' + app.age + ' 岁 · 随机码 ' + app.nonce + '<br>'
+      + '把口令 <b style="color:#ffe6bd">' + code + '</b> 回给 TA，让对方填进「口令」框，再点「生成贺卡」。<br>'
+      + '这一串只对这份申请有效：换人、换年龄、重新申请，都要重新审批一次。';
+    $('#gOut').classList.add('on');
+    $('#gOut').dataset.code = code;
+    $('#gOut').dataset.link = link;
+  };
+  $('#gMake').addEventListener('click', gtMake);
+  $('#gApply').addEventListener('keydown', (e) => { if (e.key === 'Enter') gtMake(); });
+
+  // 复制（先走 navigator.clipboard，失败再退回老办法）
+  const copyText = (txt) => {
+    const done = () => toast('已复制，直接粘贴发送');
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(done).catch(() => fallback());
+    } else fallback();
+    function fallback(){
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); document.body.removeChild(ta);
+        done();
+      } catch (e) { toast('复制失败，请长按手动选择'); }
+    }
+  };
+  $('#gCopy').addEventListener('click', () => copyText($('#gOut').dataset.code || ''));
+  $('#gCopyLink').addEventListener('click', () => copyText($('#gOut').dataset.link || ''));
+  $('#pAskCopy').addEventListener('click', () => copyText($('#pAskCode').textContent));
 
   // 顶栏
   $('#camBtn').addEventListener('click', () => {
@@ -2899,6 +3339,7 @@ function bindUI(){
     unlockAudio();
     state.audioOn = !state.audioOn;
     $('#musicBtn').classList.toggle('on', state.audioOn);
+    if (Audio.sfx) Audio.sfx.gain.value = state.audioOn ? 1 : 0;
     if (state.audioOn){ if (state.open) playMusic(); toast('声音已开启'); }
     else { stopMusic(); toast('声音已关闭'); }
   });
@@ -2978,6 +3419,10 @@ function bindUI(){
     if (typing){
       if (e.key === 'Escape'){ closePersona(); document.activeElement.blur(); }
       return;                                   // 输入框里打字时不触发开合卡
+    }
+    if ($('#gate').classList.contains('on')){
+      if (e.key === 'Escape') closeGate();
+      return;                                   // 口令面板开着时，空格也不翻卡
     }
     if ($('#persona').classList.contains('on')){
       if (e.key === 'Escape') closePersona();
@@ -3063,9 +3508,13 @@ async function boot(){
   updatePhotoCount();
   requestAnimationFrame(tick);
 
-  // 第一屏：不是从带名字的链接进来的，就先请人录入名字和年龄
-  if (!PERSONA_FROM_URL){
-    setTimeout(() => openPersona(true), 420);
+  // 第一屏一律是口令锁屏：没有口令，看不到贺卡，也看不到祝福语
+  setTimeout(() => openPersona(true), 420);
+
+  // 备用入口：链接后面加 ?owner=1 直接进「审批 · 发口令」
+  // （顶栏那个「管理员」按钮嫌显眼、删掉之后，就靠这个进来）
+  if (new URLSearchParams(location.search).has('owner')){
+    setTimeout(() => openGate(), 520);
   }
 
   // 首屏 1.4s 后给一个轻提示（录入页开着时不打扰）
@@ -3078,7 +3527,6 @@ boot();
 </script>
 </body>
 </html>
-<!-- （注：内容由AI生成） -->
 
 
 
