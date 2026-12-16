@@ -4674,7 +4674,9 @@ function initThree(){
 
 /* 让卡片完整落在画面里（同时兼顾移动端竖屏） */
 function resize(){
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
+  const h = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+  if (w < 2 || h < 2) return;
   renderer.setSize(w, h, false);
   const aspect = w / h;
   camera.aspect = aspect;
@@ -4686,6 +4688,7 @@ function resize(){
   const dH = (CARD_H / 0.80) / (2 * t);
   const dW = (CARD_W / 0.86) / (2 * t * aspect);
   baseDist = Math.max(dH, dW);
+  if (!isFinite(baseDist) || baseDist <= 0) baseDist = 8;
   // 关闭状态才直接归位；打开过程中由补间继续推进，避免窗口变化导致镜头跳变
   if (openT < 0.01) camera.position.z = baseDist;
 }
@@ -5788,7 +5791,12 @@ const CONNECTIONS = [
   [0,17]
 ];
 
+const GH_SHA = '97f9878de8258b858aa343dfd5cf03ac6cdd7945';
+const GH_BASE = 'https://cdn.jsdelivr.net/gh/742600747-debug/birthday-card@' + GH_SHA + '/serial/';
+const GH_BASE_F = 'https://fastly.jsdelivr.net/gh/742600747-debug/birthday-card@' + GH_SHA + '/serial/';
 const HANDS_JS_SRCS = [
+  GH_BASE + 'hands.js',
+  GH_BASE_F + 'hands.js',
   './hands.js',
   'https://fastly.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js',
   'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js',
@@ -5796,6 +5804,8 @@ const HANDS_JS_SRCS = [
   'https://registry.npmmirror.com/@mediapipe/hands/0.4.1675469240/files/hands.js'
 ];
 const MP_BASES = [
+  GH_BASE,
+  GH_BASE_F,
   (function(){ try { return new URL('./', location.href).href; } catch(e){ return './'; } })(),
   'https://fastly.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
   'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
@@ -5958,10 +5968,26 @@ function onHands(results){
   const tips = [8, 12, 16, 20].map(i => Math.hypot(lm[i].x - wrist.x, lm[i].y - wrist.y) / palm);
   const spread = (tips[0] + tips[1] + tips[2] + tips[3]) / 4;
 
+  // 第二路判据：指尖到腕 / 近节指骨到腕，伸直 >1.18，弯曲时接近 1
+  let ext = 0;
+  const raPairs = [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]];
+  for (let i = 0; i < 4; i++) {
+    const p = raPairs[i];
+    const a = Math.hypot(lm[p[1]].x - wrist.x, lm[p[1]].y - wrist.y) + 1e-6;
+    const b = Math.hypot(lm[p[2]].x - wrist.x, lm[p[2]].y - wrist.y);
+    if (b / a > 1.18) ext++;
+  }
+
   let g = 'none';
-  if (curl < 0.60 && spread > 1.80) g = 'open';
-  else if (curl > 0.95 || spread < 1.60) g = 'fist';
+  if (ext >= 4 || (curl < 0.55 && spread > 1.85)) g = 'open';
+  else if (ext <= 1 || (curl > 1.20 && spread < 1.75)) g = 'fist';
+
   setGesture(g, true);
+  try {
+    const pl = document.getElementById('pipLabel');
+    if (pl) pl.textContent = (g === 'open' ? '掌心 开' : g === 'fist' ? '拳头 合' : '识别中')
+      + ' · 伸' + ext + ' 弯' + curl.toFixed(2) + ' 张' + spread.toFixed(2);
+  } catch (e) {}
 }
 
 function updateCamDot(){
@@ -5994,7 +6020,7 @@ function setGesture(g, hasHand){
     }
   }
 
-  if (now - handState.lastTrigger < 600) return;
+  if (now - handState.lastTrigger < 450) return;
   if ((handState.frames || 0) < 2) return;
 
   if (g === 'open' && hasHand && !state.open){
@@ -6543,8 +6569,44 @@ function dropVeil(){
   v.style.opacity = '0';
   setTimeout(function(){ if (v && v.parentNode) v.parentNode.removeChild(v); }, 700);
 }
-boot().then(dropVeil).catch(function(e){ dropVeil(); showFatal(e); });
-setTimeout(dropVeil, 8000);
+function __veilText(t){
+  var v = document.getElementById('bootVeil');
+  if (!v) return;
+  var d = v.querySelector('div:last-of-type');
+  if (d) d.textContent = t;
+}
+boot().then(function(){
+  window.__firstFrame = true;
+  dropVeil();
+  // 手机首帧常遇到 innerHeight=0，布局稳定后再校一次尺寸
+  try { resize(); } catch (e) {}
+  setTimeout(function(){ try { resize(); } catch (e) {} }, 350);
+  setTimeout(function(){ try { resize(); } catch (e) {} }, 1400);
+}).catch(function(e){ dropVeil(); showFatal(e); });
+setTimeout(function(){ if (!window.__firstFrame) __veilText('网络较慢，仍在装入 3D 场景…'); }, 8000);
+setTimeout(function(){
+  if (window.__firstFrame) return;
+  __veilText('装入超时 · 点一下屏幕重试');
+  document.addEventListener('click', function(){ location.reload(); }, { once: true });
+}, 26000);
+
+// 手机 GPU 偶发丢上下文：给出可见提示并自动重载，而不是留一块黑
+try {
+  var __glc = document.getElementById('gl');
+  if (__glc) __glc.addEventListener('webglcontextlost', function(e){
+    e.preventDefault();
+    __veilText('图形上下文丢失 · 正在重载…');
+    var v = document.getElementById('bootVeil');
+    if (!v){
+      v = document.createElement('div');
+      v.id = 'bootVeil';
+      v.style.cssText = 'position:fixed;inset:0;z-index:9998;display:flex;align-items:center;justify-content:center;background:#070606;color:#e8c295;font:500 13px/1 Inter,sans-serif;letter-spacing:.24em';
+      v.innerHTML = '<div>图形上下文丢失 · 正在重载…</div>';
+      document.body.appendChild(v);
+    }
+    setTimeout(function(){ location.reload(); }, 1500);
+  }, false);
+} catch (e) {}
 
 /* 预览面板的 × ：停流 + 收起，随时能退出摄像头 */
 (function(){
