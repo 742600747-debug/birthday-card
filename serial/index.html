@@ -682,6 +682,34 @@ body.is-locked #hintBar{ opacity:0; }
   font-family:var(--ui); font-style:normal; font-size:12px; letter-spacing:.1em;
   color:rgba(246,227,196,.4); pointer-events:none;
 }
+.pn-field textarea{
+  display:block; width:100%; min-width:0; padding:13px 15px; border-radius:12px;
+  border:1px solid rgba(232,194,149,.2); background:rgba(255,255,255,.035);
+  color:#f7e6c8; font-family:var(--ui); font-size:15px; line-height:1.7; letter-spacing:.04em;
+  outline:none; resize:none; transition:border-color .3s, background .3s, box-shadow .3s;
+  -webkit-appearance:none; appearance:none;
+}
+.pn-field textarea:focus{
+  border-color:rgba(232,194,149,.6); background:rgba(255,255,255,.06);
+  box-shadow:0 0 0 3px rgba(232,194,149,.08);
+}
+.pn-field textarea::placeholder{ color:rgba(246,227,196,.2); }
+.pn-pick{
+  display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:12px;
+  border:1px dashed rgba(232,194,149,.3); background:rgba(255,255,255,.03);
+  cursor:pointer; transition:border-color .3s, background .3s;
+}
+.pn-pick:hover{ border-color:rgba(232,194,149,.55); background:rgba(255,255,255,.055); }
+.pn-pick img{
+  width:46px; height:46px; border-radius:10px; object-fit:cover; flex:0 0 auto;
+  border:1px solid rgba(232,194,149,.35);
+}
+#pPhotoTip{ font-family:var(--ui); font-size:12px; letter-spacing:.1em; color:rgba(246,227,196,.5); }
+.pn-photoTip{
+  margin:8px 0 0 2px; font-family:var(--ui); font-size:9.5px; line-height:1.7;
+  letter-spacing:.04em; color:rgba(246,227,196,.26);
+}
+
 .pn-row{ display:flex; gap:10px; margin-top:22px; }
 .pn-row .btn{ flex:1; justify-content:center; padding:13px 12px; font-size:12px; letter-spacing:.16em; }
 #pApply{ flex:1.35; }
@@ -764,6 +792,17 @@ body.is-locked #hintBar{ opacity:0; }
       只给贺卡的管理员用：管理员密码 → 填名字年龄 → 得到口令
    ========================================================================== */
 /* 扫码开卡：口令对了先出这张码，手机扫开才进到贺卡里 */
+/* 手机端：右下角补照片 */
+#addPhotoFab{
+  position:fixed; right:16px; bottom:92px; z-index:65; display:none;
+  padding:11px 16px; border-radius:999px;
+  border:1px solid rgba(232,194,149,.42); background:rgba(9,24,18,.86);
+  color:#f4e2ba; font-family:var(--ui); font-size:11.5px; letter-spacing:.12em;
+  cursor:pointer; -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
+  box-shadow:0 10px 26px rgba(0,0,0,.45);
+}
+#addPhotoFab.on{ display:block; }
+
 #qrBox{
   position:fixed; inset:0; z-index:140; display:none; place-items:center; padding:22px;
   background:rgba(4,9,7,.86);
@@ -1153,6 +1192,24 @@ body.is-locked #hintBar{ opacity:0; }
       </span>
     </label>
 
+    <!-- 祝福语：填了就印在内页，留空用默认那几句 -->
+    <label class="pn-field"><span>祝福语（可留空）</span>
+      <span class="pn-wrap">
+        <textarea id="pWish" rows="2" maxlength="60" placeholder="想对 TA 说的一句话，留空就用默认祝福"></textarea>
+      </span>
+    </label>
+
+    <!-- 照片：选一张，压成小图跟着二维码走 -->
+    <div class="pn-field">
+      <span>照片（可留空）</span>
+      <label class="pn-pick" for="pPhoto">
+        <img id="pPhotoPrev" alt="" hidden>
+        <span id="pPhotoTip">点这里从相册或电脑里选一张</span>
+        <input type="file" id="pPhoto" accept="image/*" hidden>
+      </label>
+      <p class="pn-photoTip" id="pPhotoNote">照片只留在这台设备的这份卡上；二维码装不下照片，对方扫码后点右下角「＋ 照片」从相册补一张。</p>
+    </div>
+
     <!-- 口令：序列号发给管理员，管理员审批后回一串口令，填进来才能打开贺卡 -->
     <label class="pn-field" id="pCodeField"><span>口令</span>
       <span class="pn-wrap">
@@ -1191,6 +1248,9 @@ body.is-locked #hintBar{ opacity:0; }
     <p class="qr-note">扫码后直接进贺卡：蜡烛、三章和随机祝福都在里面。<br>这张码只对应你刚填的那一串序列号。</p>
   </div>
 </div>
+
+<!-- 扫码进来之后：右下角补一张照片 -->
+<button id="addPhotoFab" type="button">＋ 照片</button>
 
 <!-- 管理员模式：口令生成器（点录入页右下角「管理员」进入） -->
 <div id="gate" aria-hidden="true">
@@ -1490,6 +1550,10 @@ let PERSONA_FROM_URL = false;      // 带名字的链接进来 = 名字年龄已
     const an = parseInt(rawAge, 10);
     if (an > 0 && an < 130) CONFIG.age = an;
   }
+  const rawWish = (p.get('w') || '').trim();
+  if (rawWish){ try { WISH = b64d(rawWish); } catch (e) { WISH = ''; } }
+  const rawPhoto = (p.get('p') || '').trim();
+  if (rawPhoto){ try { PHOTO_DATA = 'data:image/jpeg;base64,' + fromUrlB64(rawPhoto); } catch (e) { PHOTO_DATA = ''; } }
   if (rawNonce) URL_NONCE = rawNonce;
 })();
 
@@ -1503,6 +1567,15 @@ function applyPersona(rawName, rawAge){
   CONFIG.insideGreeting = '亲爱的 ' + CONFIG.name + '，';
   CONFIG.insideLines = BASE_LINES.slice();
   CONFIG.captions = BASE_CAPTIONS.slice();
+  const wishLines = wrapWish(WISH);            // 自己写了祝福语就用那句
+  if (wishLines) CONFIG.insideLines = wishLines;
+
+  if (PHOTO_DATA && !(INSIDE_PHOTO && INSIDE_PHOTO.__src === PHOTO_DATA)){
+    const im = new Image();
+    im.__src = PHOTO_DATA;
+    im.onload = () => { INSIDE_PHOTO = im; refreshInside(); };
+    im.src = PHOTO_DATA;
+  }
 
   // 重画封面与内页贴图，直接换到已有材质上（不重建场景，视觉无跳变）
   if (typeof THREE !== 'undefined'){
@@ -1533,6 +1606,8 @@ function applyPersona(rawName, rawAge){
     if (kn) parts.push('n=' + encodeURIComponent(kn));
     const ka = (keep.get('a') || '').trim();
     if (ka) parts.push('a=' + encodeURIComponent(ka));
+    const kw = (keep.get('w') || '').trim();
+    if (kw) parts.push('w=' + kw);
     const qs = parts.length ? '?' + parts.join('&') : '';
     history.replaceState(null, '', qs);
   } catch (e) {}
@@ -1917,6 +1992,20 @@ function buildCoverTexture(){
   letterSpaced(x, '·   12 · 25   ·', W / 2, 1308, 8);
   x.restore();
 
+  // 扫码带过来的那张照片：右上角一枚圆照片
+  if (INSIDE_PHOTO && INSIDE_PHOTO.complete && INSIDE_PHOTO.naturalWidth){
+    const S = 210, cx = W - 108 - S / 2 - 8, cy = 236;
+    x.save();
+    x.beginPath(); x.arc(cx, cy, S / 2, 0, Math.PI * 2); x.closePath();
+    x.fillStyle = '#fffdf6'; x.fill();
+    x.save(); x.clip();
+    x.drawImage(INSIDE_PHOTO, cx - S / 2, cy - S / 2, S, S);
+    x.restore();
+    x.lineWidth = 3; x.strokeStyle = 'rgba(178,130,74,.6)';
+    x.beginPath(); x.arc(cx, cy, S / 2, 0, Math.PI * 2); x.stroke();
+    x.restore();
+  }
+
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
   t.anisotropy = 8;
@@ -2013,6 +2102,20 @@ function buildInsideTexture(){
   x.font = '400 22px "Inter", sans-serif';
   letterSpaced(x, '·   12 · 25   ·', W / 2, Math.min(lastY + 286, 1330), 8);
 
+  // 扫码带过来的那张照片：右上角一枚圆照片
+  if (INSIDE_PHOTO && INSIDE_PHOTO.complete && INSIDE_PHOTO.naturalWidth){
+    const S = 210, cx = W - 108 - S / 2 - 8, cy = 236;
+    x.save();
+    x.beginPath(); x.arc(cx, cy, S / 2, 0, Math.PI * 2); x.closePath();
+    x.fillStyle = '#fffdf6'; x.fill();
+    x.save(); x.clip();
+    x.drawImage(INSIDE_PHOTO, cx - S / 2, cy - S / 2, S, S);
+    x.restore();
+    x.lineWidth = 3; x.strokeStyle = 'rgba(178,130,74,.6)';
+    x.beginPath(); x.arc(cx, cy, S / 2, 0, Math.PI * 2); x.stroke();
+    x.restore();
+  }
+
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
   t.anisotropy = 8;
@@ -2080,6 +2183,20 @@ function buildInnerCoverTexture(){
   x.font = '400 22px "Inter", sans-serif';
   letterSpaced(x, 'AND A HAPPY NEW YEAR', 0, 90, 10);
   x.restore();
+
+  // 扫码带过来的那张照片：右上角一枚圆照片
+  if (INSIDE_PHOTO && INSIDE_PHOTO.complete && INSIDE_PHOTO.naturalWidth){
+    const S = 210, cx = W - 108 - S / 2 - 8, cy = 236;
+    x.save();
+    x.beginPath(); x.arc(cx, cy, S / 2, 0, Math.PI * 2); x.closePath();
+    x.fillStyle = '#fffdf6'; x.fill();
+    x.save(); x.clip();
+    x.drawImage(INSIDE_PHOTO, cx - S / 2, cy - S / 2, S, S);
+    x.restore();
+    x.lineWidth = 3; x.strokeStyle = 'rgba(178,130,74,.6)';
+    x.beginPath(); x.arc(cx, cy, S / 2, 0, Math.PI * 2); x.stroke();
+    x.restore();
+  }
 
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
@@ -2685,6 +2802,93 @@ function updatePhotoCount(){
   $('#photoIdx').textContent = n ? ((state.activePhoto + 1) + ' / ' + n) : '0 / 0';
 }
 
+/* ——— 祝福语 & 照片：都塞进二维码，扫码那端才看得到 ——— */
+let WISH = '';               // 自己写的那句话（可空）
+let PHOTO_DATA = '';         // 压过的小照片 dataURL（可空）
+let INSIDE_PHOTO = null;     // 内页右上角要画的那张（Image）
+
+/* UTF-8 ↔ base64url：中文塞进链接不炸 */
+function b64e(str){
+  const bytes = new TextEncoder().encode(String(str || ''));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64d(s){
+  let t = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+  while (t.length % 4) t += '=';
+  const bin = atob(t);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+function toUrlB64(b64){
+  return String(b64 || '').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function fromUrlB64(s){
+  let t = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+  while (t.length % 4) t += '=';
+  return t;
+}
+
+/* 一句话按 20 字折行，最多 4 行，多出来的收个省略号 */
+function wrapWish(text){
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  const lines = [];
+  let rest = s;
+  while (rest && lines.length < 4){
+    lines.push(rest.slice(0, 20));
+    rest = rest.slice(20);
+  }
+  if (rest) lines[lines.length - 1] = lines[lines.length - 1].slice(0, 19) + '…';
+  return lines;
+}
+
+/* 选的照片 → 居中裁方 → 压成 size×size 的 JPEG */
+function shrinkPhoto(file, size, cb){
+  const fr = new FileReader();
+  fr.onload = () => {
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const c = makeCanvas(size, size);
+        const x = c.getContext('2d');
+        const s = Math.min(im.width, im.height);
+        x.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, size, size);
+        cb(c.toDataURL('image/jpeg', 0.5));
+      } catch (e) { cb(''); }
+    };
+    im.onerror = () => cb('');
+    im.src = fr.result;
+  };
+  fr.onerror = () => cb('');
+  fr.readAsDataURL(file);
+}
+
+/* 从大到小试，装进二维码为止 */
+function fitPhoto(file, finish){
+  const sizes = [112, 96, 80, 64, 48];
+  let i = 0;
+  const step = () => {
+    if (i >= sizes.length){ finish(''); return; }
+    shrinkPhoto(file, sizes[i++], (data) => {
+      if (data && data.length < 1250) finish(data);
+      else step();
+    });
+  };
+  step();
+}
+
+/* 内页贴图单独换一张（照片异步加载完，要补画一次） */
+function refreshInside(){
+  if (typeof THREE === 'undefined' || !TEX || !cardMats) return;
+  const old = TEX.inside;
+  TEX.inside = buildInsideTexture();
+  if (cardMats.inside) cardMats.inside.map = TEX.inside;
+  if (old) old.dispose();
+}
+
 /* 扫码票据：序列号 + secret 派生，跟口令是两个盐；没口令算不出来 */
 function qrTicket(nonce){
   return gateCode('QR' + String(nonce || '').toUpperCase()).replace(/-/g, '');
@@ -2696,10 +2900,11 @@ function qrTicketOk(input, nonce){
 }
 
 /* 扫码链接：序列号 + 票据 + 名字年龄（名字年龄只决定卡上写谁） */
-function qrLink(nonce, name, age){
+function qrLink(nonce, name, age, wish){
   let u = SHARE_BASE.replace(/\/+$/, '') + '/?k=' + nonce + '&t=' + qrTicket(nonce);
   if (name) u += '&n=' + encodeURIComponent(name);
   if (age) u += '&a=' + encodeURIComponent(age);
+  if (wish) u += '&w=' + b64e(wish);
   return u;
 }
 
@@ -3422,6 +3627,9 @@ function bindUI(){
       $('#pName').value = PERSONA_FROM_URL ? CONFIG.name : '';
       $('#pAge').value = CONFIG.age ? String(CONFIG.age) : '';
       $('#pCode').value = '';
+      $('#pWish').value = WISH || '';
+      const pv = $('#pPhotoPrev');
+      if (pv){ if (PHOTO_DATA){ pv.src = PHOTO_DATA; pv.hidden = false; } else { pv.hidden = true; } }
       $('#pCodeField').style.display = GATE.on ? '' : 'none';
       $('#pAsk').style.display = GATE.on ? '' : 'none';
       $('#pAskBox').classList.remove('on');
@@ -3496,12 +3704,41 @@ function bindUI(){
     const ageIn = ($('#pAge').value || '').replace(/[^0-9]/g, '').slice(0, 3);
     applyPersona(nameIn || CONFIG.name, ageIn);   // 填了就写这个名字，没填沿用链接里的名字或「朋友」
     // 口令对了先出二维码：得用手机扫码打开，才真正进到贺卡里
-    showQR(qrLink(nonce, nameIn || CONFIG.name, ageIn));
+    WISH = ($('#pWish').value || '').trim().slice(0, 60);
+    if (PHOTO_DATA && !state.photos.length){     // 这张照片先留在本机这份卡上
+      state.photos.push({ src: PHOTO_DATA });
+      state.activePhoto = 0;
+      try { buildHeart(true); refreshSingle(); updatePhotoCount(); } catch (e) {}
+    }
+    showQR(qrLink(nonce, nameIn || CONFIG.name, ageIn, WISH));
     closePersona();
     toast('口令正确 · 用手机扫码打开贺卡');
   };
   $('#pApply').addEventListener('click', doApply);
   $('#qrClose').addEventListener('click', () => { hideQR(); openPersona(); });
+  const fab = $('#addPhotoFab');
+  if (fab) fab.addEventListener('click', () => { unlockAudio(); $('#fileInput').click(); });
+  // 选照片：压到二维码装得下为止
+  const ph = $('#pPhoto');
+  if (ph){
+    ph.addEventListener('change', () => {
+      const f = ph.files && ph.files[0];
+      if (!f) return;
+      const prev = $('#pPhotoPrev'), tip = $('#pPhotoTip');
+      tip.textContent = '正在压缩…';
+      fitPhoto(f, (data) => {
+        PHOTO_DATA = data || '';
+        if (PHOTO_DATA){
+          prev.src = PHOTO_DATA; prev.hidden = false;
+          tip.textContent = '已选好，点一下可换一张';
+        } else {
+          prev.hidden = true;
+          tip.textContent = '这张压不下去，扫码后在手机上再选';
+          toast('照片太大 · 扫码后用手机相册补一张更清楚');
+        }
+      });
+    });
+  }
   ['#pSerial', '#pName', '#pAge', '#pCode'].forEach(sel => {
     $(sel).addEventListener('keydown', (e) => { if (e.key === 'Enter') doApply(); });
   });
@@ -3792,6 +4029,13 @@ async function boot(){
   if (scanned){
     state.unlocked = true;               // 扫码票 = 口令已付过，贺卡和祝福才出现
     applyPersona(CONFIG.name, CONFIG.age ? String(CONFIG.age) : '');
+    const fabBtn = document.getElementById('addPhotoFab');
+    if (fabBtn) fabBtn.classList.add('on');
+    if (PHOTO_DATA && !state.photos.length){   // 带过来的照片也进相册
+      state.photos.push({ src: PHOTO_DATA });
+      state.activePhoto = 0;
+      try { buildHeart(true); refreshSingle(); updatePhotoCount(); } catch (e) {}
+    }
   } else {
     setTimeout(() => openPersona(true), 420);
   }
