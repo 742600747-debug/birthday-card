@@ -5986,12 +5986,31 @@ async function startCamera(){
 }
 
 let mpSendFail = 0;
+let mpCost = 0;
+let handWorkCanvas = null, handWorkCtx = null;
 async function pumpHands(){
   if (!handState.ready) return;
-  if (video.readyState >= 2 && !sendBusy && performance.now() - lastSend > 34){
+  const gap = Math.max(90, Math.min(500, mpCost * 2.5));
+  if (!document.hidden && video.readyState >= 2 && !sendBusy && performance.now() - lastSend > gap){
     sendBusy = true;
     lastSend = performance.now();
-    try{ await handsModel.send({ image: video }); mpSendFail = 0; }
+    try{
+      if (!handWorkCanvas){
+        handWorkCanvas = document.createElement('canvas');
+        handWorkCanvas.width = 256; handWorkCanvas.height = 192;
+        handWorkCtx = handWorkCanvas.getContext('2d');
+      }
+      if (video.videoWidth > 0){
+        const ar = video.videoHeight / video.videoWidth;
+        handWorkCanvas.height = Math.max(1, Math.round(256 * ar));
+        handWorkCtx.drawImage(video, 0, 0, handWorkCanvas.width, handWorkCanvas.height);
+      }
+      const _t0 = performance.now();
+      await handsModel.send({ image: handWorkCanvas });
+      const _cost = performance.now() - _t0;
+      mpCost = mpCost ? (mpCost * 0.7 + _cost * 0.3) : _cost;
+      mpSendFail = 0;
+    }
     catch(e){
       if (++mpSendFail === 20){
         setCamLabel('error');
