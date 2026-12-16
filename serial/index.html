@@ -5874,7 +5874,7 @@ function onHands(results){
 
   let g = 'none';
   if (curl < 0.62 || (curl < 0.85 && spread > 1.85)) g = 'open';
-  else if (curl > 1.02 || spread < 1.5) g = 'fist';
+  else if (curl > 0.95 || spread < 1.58) g = 'fist';
   setGesture(g, true);
 }
 
@@ -5961,15 +5961,16 @@ function setCamLabel(mode){
 function updateHints(){
   const main = $('#hintMain');
   const sub = $('#hintSub');
+  const camOn = (typeof handState !== 'undefined') && !!handState.ready;
   if (state.chapters){
-    main.textContent = '握拳，合上贺卡';
+    main.textContent = camOn ? '握拳，合上贺卡' : '点左下角「合上贺卡」收起';
     sub.textContent = '章节会自动轮换 · 点照片可以放大';
   } else if (state.open){
-    main.textContent = '握拳，合上贺卡';
-    sub.textContent = '拖动可以翻转 · 后面还有三个篇章';
+    main.textContent = camOn ? '握拳，合上贺卡' : '点左下角「合上贺卡」收起';
+    sub.textContent = camOn ? '拖动可以翻转 · 后面还有三个篇章' : '想用手势：点右上角「手势」开启摄像头';
   } else {
-    main.textContent = '张开手掌，打开贺卡';
-    sub.textContent = '或者点一下贺卡 · 拖动可以旋转';
+    main.textContent = camOn ? '张开手掌，打开贺卡' : '点一下贺卡打开';
+    sub.textContent = camOn ? '或者点一下贺卡 · 拖动可以旋转' : '想用手势开合：点右上角「手势」开启摄像头';
   }
   $('#hintBar').classList.toggle('hide', state.chapters);
 }
@@ -6459,9 +6460,11 @@ boot().catch(showFatal);
   fab.addEventListener('click', function(){
     if (state.open) closeCard('fab'); else openCard('fab');
     syncFab();
+    if (typeof updateHints === 'function') updateHints();
   });
   setInterval(syncFab, 600);
   window.__showFab = function(){ fab.style.display = 'block'; syncFab(); };
+  (function waitFab(){ setTimeout(function(){ if ((typeof state !== 'undefined') && (state.unlocked || state.open)) window.__showFab(); else waitFab(); }, 1500); })();
 })();
 </script>
 <button id="cardFab" style="position:fixed;left:16px;bottom:20px;z-index:60;display:none;padding:9px 16px;border-radius:999px;border:1px solid rgba(232,194,149,.34);background:rgba(18,14,11,.74);color:#e8c295;font:500 12px/1.2 Inter,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.1em">合上贺卡</button>
