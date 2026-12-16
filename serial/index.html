@@ -1005,7 +1005,12 @@ body.is-locked #hintBar{ opacity:0; }
 
 </style>
 </head>
-<body class="is-closed">
+<body class="is-closed"><div id="bootVeil" style="position:fixed;inset:0;z-index:9998;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#070606;color:#e8c295;font:500 13px/1 Inter,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.28em;transition:opacity .55s ease">
+  <div style="width:32px;height:32px;border:2px solid rgba(232,194,149,.2);border-top-color:#e8c295;border-radius:50%;animation:bootSpin 1s linear infinite"></div>
+  <div style="margin-top:20px;opacity:.72">正在装入贺卡…</div>
+  <style>@keyframes bootSpin{to{transform:rotate(360deg)}}</style>
+</div>
+
 
 <!-- WebGL 主画布：3D 贺卡 / 粒子 / 彩带 -->
 <canvas id="gl"></canvas>
@@ -3838,9 +3843,10 @@ const BASE_CAPTIONS = CONFIG.captions.slice();
 
 /* 分享用的线上地址：本地双击打开(file://)时二维码指向线上兜底地址；
    部署在任何 http/https 域名下（GitHub Pages、Netlify、豆包链接……）时指向自己 */
+const FAST_SHARE = 'https://raw.githack.com/742600747-debug/birthday-card/main/serial/index.html';
 const SHARE_BASE = (/^https?:$/.test(location.protocol)
-  ? location.origin + location.pathname
-  : 'https://742600747-debug.github.io/birthday-card/serial/').replace(/\/+$/, '');
+  ? (/github\.io$/i.test(location.hostname) ? FAST_SHARE : location.origin + location.pathname)
+  : FAST_SHARE).replace(/\/+$/, '');
 
 /* 链接参数：?n=小花&a=24 —— 扫码进来的那一份直接就是她 */
 let URL_NONCE = '';                // 链接 ?k= 里带的随机码（口令就靠它校验）
@@ -5820,13 +5826,30 @@ function loadHandsLib(){
         if (i >= HANDS_JS_SRCS.length) return reject(new Error('hands.js 全部源都失败'));
         const s = document.createElement('script');
         s.src = HANDS_JS_SRCS[i++];
-        s.onload = function(){ if (window.Hands) resolve(); else next(); };
-        s.onerror = function(){ next(); };
+        let done = false;
+        const timer = setTimeout(function(){
+          if (done) return;
+          done = true;
+          try { s.remove(); } catch (e) {}
+          next();
+        }, 8000);
+        s.onload = function(){
+          if (done) return;
+          done = true; clearTimeout(timer);
+          if (window.Hands) resolve(); else next();
+        };
+        s.onerror = function(){
+          if (done) return;
+          done = true; clearTimeout(timer);
+          try { s.remove(); } catch (e) {}
+          next();
+        };
         document.head.appendChild(s);
       }
       next();
-      setTimeout(function (){ if (!window.Hands) reject(new Error('hands.js 超时')); }, 15000);
+      setTimeout(function (){ if (!window.Hands) reject(new Error('hands.js 超时')); }, 20000);
     });
+    handsLibPromise.catch(function(){ handsLibPromise = null; });
   }
   return handsLibPromise;
 }
@@ -5838,6 +5861,13 @@ async function startCamera(){
     return;
   }
   setCamLabel('loading');
+  let __mpSec = 0;
+  clearInterval(window.__mpTick);
+  window.__mpTick = setInterval(function(){
+    __mpSec++;
+    const el = document.getElementById('pipLabel');
+    if (el) el.textContent = '加载手势模型 ' + __mpSec + 's…';
+  }, 1000);
   try{
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
@@ -5871,8 +5901,16 @@ async function startCamera(){
       selfieMode: true
     });
     handsModel.onResults(onHands);
-    try { await handsModel.initialize(); }
-    catch (e1) { setCamLabel('error'); toast('手势组件初始化失败 · 换系统浏览器再试一次'); return; }
+    try {
+      await Promise.race([
+        handsModel.initialize(),
+        new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('初始化超时')); }, 25000); })
+      ]);
+    } catch (e1) {
+      setCamLabel('error');
+      toast('手势模型没加载成功 · 检查网络后刷新重试');
+      return;
+    }
     handState.ready = true;
     setCamLabel('live');
     pumpHands();
@@ -5991,6 +6029,7 @@ function drawSkeleton(lm){
 }
 
 function setCamLabel(mode){
+  clearInterval(window.__mpTick);
   const map = {
     idle:   ['手势', '待机'],
     loading:['加载中', '加载中…'],
@@ -6497,7 +6536,14 @@ function showFatal(err){
   } catch (e) {}
 }
 
-boot().catch(showFatal);
+function dropVeil(){
+  var v = document.getElementById('bootVeil');
+  if (!v || !v.parentNode) return;
+  v.style.opacity = '0';
+  setTimeout(function(){ if (v && v.parentNode) v.parentNode.removeChild(v); }, 700);
+}
+boot().then(dropVeil).catch(function(e){ dropVeil(); showFatal(e); });
+setTimeout(dropVeil, 8000);
 
 /* 预览面板的 × ：停流 + 收起，随时能退出摄像头 */
 (function(){
