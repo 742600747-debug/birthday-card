@@ -168,7 +168,7 @@ button{ font:inherit; color:inherit; }
   transition:opacity .55s ease, transform .55s cubic-bezier(.2,.9,.2,1);
   pointer-events:none;
 }
-.pip.show{ opacity:1; transform:none; }
+.pip.show{ opacity:1; transform:none; pointer-events:auto; }
 .pip video{ width:100%; height:auto; display:block; transform:scaleX(-1); filter:saturate(.55) brightness(.72) contrast(1.05); }
 .pip canvas{ position:absolute; inset:0; width:100%; height:100%; transform:scaleX(-1); }
 .pip .lab{
@@ -1045,7 +1045,7 @@ body.is-locked #hintBar{ opacity:0; }
   <video id="cam" playsinline muted autoplay></video>
   <canvas id="camCanvas" width="160" height="120"></canvas>
   <div class="lab" id="pipLabel">待机</div>
-  <button id="pipClose" aria-label="关闭摄像头" style="position:absolute;top:-9px;right:-9px;width:24px;height:24px;border-radius:50%;border:1px solid rgba(232,194,149,.5);background:rgba(18,14,11,.92);color:#e8c295;font:600 13px/1 ui-sans-serif,sans-serif;cursor:pointer;padding:0">×</button>
+  <button id="pipClose" aria-label="关闭摄像头" style="position:absolute;top:3px;right:3px;z-index:6;width:28px;height:28px;border-radius:50%;border:1px solid rgba(232,194,149,.5);background:rgba(18,14,11,.92);color:#e8c295;font:600 13px/1 ui-sans-serif,sans-serif;cursor:pointer;padding:0">×</button>
 </div>
 
 <!-- 章节层 -->
@@ -1225,6 +1225,7 @@ body.is-locked #hintBar{ opacity:0; }
       </span>
     </label>
     <button class="pn-ask" id="pAsk" type="button">没有序列号？点这里生成一个 →</button>
+    <button class="pn-ask" id="pExit" type="button" style="display:none">没有口令？点这里自己做一张 →</button>
 
     <!-- 序列号：显示这一份的序列号，等管理员审批 -->
     <div id="pAskBox">
@@ -5894,6 +5895,12 @@ async function startCamera(){
     return;
   }
   setCamLabel('loading');
+  setTimeout(function(){
+    if (typeof handState !== 'undefined' && handState.ready) return;
+    const el = document.getElementById('pipLabel');
+    if (el) el.textContent = '手势没起来 · 点右上角 × 关掉';
+    if (typeof setCamLabel === 'function') setCamLabel('error');
+  }, 35000);
   let __mpSec = 0;
   clearInterval(window.__mpTick);
   window.__mpPct = -1;
@@ -5904,7 +5911,7 @@ async function startCamera(){
     const pc = window.__mpPct;
     el.textContent = (pc >= 0)
       ? ('模型 ' + pc + '% · 已等 ' + __mpSec + 's')
-      : ('准备中 ' + __mpSec + 's…');
+      : (__mpSec <= 4 ? '请允许使用摄像头' : ('准备中 ' + __mpSec + 's…'));
   }, 1000);
   try{
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -5928,16 +5935,19 @@ async function startCamera(){
     }
 
     try { await window.__probeMpBase(); } catch (e0) {}
-    try {
-      await Promise.race([
-        window.__prefetchMp(window.__MP_BASE || MP_BASES[0], function (p) {
-          window.__mpPct = p;
-          const el = document.getElementById('pipLabel');
-          if (el) el.textContent = p >= 100 ? '模型就绪 · 正在启动识别' : ('模型 ' + p + '%');
-        }),
-        new Promise(function (res) { setTimeout(res, 75000); })
-      ]);
-    } catch (e2) {}
+    let mpReady = false;
+    for (let bi = 0; bi < MP_BASES.length && !mpReady; bi++){
+      try {
+        await Promise.race([
+          window.__prefetchMp(MP_BASES[bi], function (p) {
+            window.__mpPct = p;
+            const el = document.getElementById('pipLabel');
+            if (el) el.textContent = p >= 100 ? '模型就绪 · 正在启动识别' : ('模型 ' + p + '%');
+          }).then(function(){ mpReady = true; window.__MP_BASE = MP_BASES[bi]; }),
+          new Promise(function (_, rej) { setTimeout(function(){ rej(new Error('slow')); }, 12000); })
+        ]);
+      } catch (e2) {}
+    }
     handsModel = new Hands({
       locateFile: (file) => (window.__MP_BASE || MP_BASES[0]) + file
     });
@@ -5960,6 +5970,7 @@ async function startCamera(){
       return;
     }
     handState.ready = true;
+    clearInterval(window.__mpTick);
     setCamLabel('live');
     pumpHands();
     toast('手掌对着镜头张开就能开卡 · 握拳合上 · 手离镜头一臂远');
@@ -6148,11 +6159,15 @@ function bindUI(){
       if (pv){ if (PHOTO_DATA){ pv.src = PHOTO_DATA; pv.hidden = false; } else { pv.hidden = true; } }
       $('#pCodeField').style.display = GATE.on ? '' : 'none';
       $('#pAsk').style.display = GATE.on ? '' : 'none';
+      const peReset = $('#pExit');
+      if (peReset) peReset.style.display = 'none';
       $('#pAskBox').classList.remove('on');
       if (URL_NONCE){
         $('#pTitle').textContent = '请输入口令';
         $('#pSub').textContent = '序列号已经填好，写上名字、填上管理员给你的 8 位口令就能打开';
         $('#pAsk').style.display = 'none';
+        const peShow = $('#pExit');
+        if (peShow) peShow.style.display = '';
         setTimeout(() => { try { $('#pName').focus(); } catch (e) {} }, 320);
       } else {
         $('#pTitle').textContent = '输入序列号 · 领取圣诞卡';
@@ -6200,6 +6215,19 @@ function bindUI(){
     try { $('#pAskBox').scrollIntoView({ block: 'nearest' }); } catch (e) {}
   };
   $('#pAsk').addEventListener('click', doAsk);
+  // 从链接/二维码进来但手上没有口令时的出口：清掉地址上的码，回到自己制作
+  const peExit = $('#pExit');
+  if (peExit) peExit.addEventListener('click', () => {
+    try {
+      localStorage.removeItem('hbd_apply_v1');
+      const u = new URL(location.href);
+      ['k', 't', 'n', 'a', 'w'].forEach((kk) => u.searchParams.delete(kk));
+      const clean = u.toString().replace(/\?$/, '');
+      location.replace(clean);
+    } catch (e) {
+      location.href = location.pathname;
+    }
+  });
 
   /* ② 解锁：序列号 + 口令都对，才允许进入贺卡；否则锁屏一直盖着 */
   const doApply = () => {
@@ -6658,11 +6686,16 @@ try {
       }catch(err){}
       try{
         if (typeof state !== 'undefined') state.camOn = false;
-        if (typeof handState !== 'undefined') handState.ready = false;
+        if (typeof handState !== 'undefined'){ handState.ready = false; handState.frames = 0; }
+        clearInterval(window.__mpTick);
+        window.__mpPct = -1;
         var pip = document.getElementById('pip');
         if (pip) pip.classList.remove('show');
+        var pipLab = document.getElementById('pipLabel');
+        if (pipLab) pipLab.textContent = '待机';
         if (typeof setCamLabel === 'function') setCamLabel('idle');
         if (typeof updateHints === 'function') updateHints();
+        if (typeof toast === 'function') toast('摄像头已关闭');
       }catch(err){}
     });
   }
