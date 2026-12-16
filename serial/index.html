@@ -8,7 +8,7 @@
 
 <!-- 字体：自托管镜像，离线时会自动降级到系统衬线体 -->
 <link rel="preconnect" href="https://fastly.jsdelivr.net" crossorigin />
-<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&family=Great+Vibes&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300&family=Inter:wght@300;400;500;600&display=swap" />
+<link rel="stylesheet" media="print" onload="this.media='all';this.onload=null" href="https://miaoda.feishu.cn/fonts/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&family=Great+Vibes&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300&family=Inter:wght@300;400;500;600&display=swap" />
 
 <style>
 /* ==========================================================================
@@ -5834,8 +5834,9 @@ async function startCamera(){
     handsModel.onResults(onHands);
     handState.ready = true;
     setCamLabel('live');
+    if (window.__showFab) window.__showFab();
     pumpHands();
-    toast('对着镜头张开手掌开卡 · 握拳可以合上');
+    toast('手掌对着镜头张开就能开卡 · 握拳合上 · 手离镜头一臂远');
   } catch (err){
     setCamLabel('error');
     toast('摄像头不可用 · 可以点贺卡或用按钮');
@@ -5856,19 +5857,24 @@ async function pumpHands(){
 function onHands(results){
   const lm = results.multiHandLandmarks && results.multiHandLandmarks[0];
   drawSkeleton(lm);
-  if (!lm){ setGesture('none', false); return; }
+  if (!lm){ handState.frames = 0; setGesture('none', false); return; }
 
-  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
   const wrist = lm[0];
+  const palm = Math.max(Math.hypot(lm[9].x - wrist.x, lm[9].y - wrist.y), 1e-4);
+  const angle = (a, b, c) => {
+    const v1x = b.x - a.x, v1y = b.y - a.y;
+    const v2x = c.x - b.x, v2y = c.y - b.y;
+    const den = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) + 1e-6;
+    return Math.acos(Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / den)));
+  };
+  const curls = [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]].map(p => angle(lm[p[0]], lm[p[1]], lm[p[2]]));
+  const curl = (curls[0] + curls[1] + curls[2] + curls[3]) / 4;
+  const tips = [8, 12, 16, 20].map(i => Math.hypot(lm[i].x - wrist.x, lm[i].y - wrist.y) / palm);
+  const spread = (tips[0] + tips[1] + tips[2] + tips[3]) / 4;
 
-  let extended = 0;
-  [[8,6],[12,10],[16,14],[20,18]].forEach(([tip, pip]) => {
-    if (dist(lm[tip], wrist) > dist(lm[pip], wrist) * 1.06) extended++;
-  });
-  // 拇指
-  if (dist(lm[4], lm[17]) > dist(lm[3], lm[17]) * 1.12) extended++;
-
-  const g = extended >= 4 ? 'open' : (extended <= 1 ? 'fist' : 'none');
+  let g = 'none';
+  if (curl < 0.62 || (curl < 0.85 && spread > 1.85)) g = 'open';
+  else if (curl > 1.02 || spread < 1.5) g = 'fist';
   setGesture(g, true);
 }
 
@@ -5882,12 +5888,15 @@ function updateCamDot(){
 function setGesture(g, hasHand){
   const now = performance.now();
 
-  if (g !== handState.gesture){
+  if (g === handState.gesture){
+    handState.frames = (handState.frames || 0) + 1;
+  } else {
     handState.gesture = g;
     handState.since = now;
+    handState.frames = 1;
 
-    let label = '露出掌心';
-    if (!hasHand) label = '露出掌心';
+    let label = '把手放进画面';
+    if (!hasHand) label = '把手放进画面';
     else if (g === 'open') label = '掌心 · 张开';
     else if (g === 'fist') label = '拳头 · 合上';
     else label = '识别中…';
@@ -5899,12 +5908,13 @@ function setGesture(g, hasHand){
     }
   }
 
-  if (now - handState.lastTrigger < 1500) return;
+  if (now - handState.lastTrigger < 700) return;
+  if ((handState.frames || 0) < 2) return;
 
-  if (g === 'open' && hasHand && now - handState.since > 260 && !state.open){
+  if (g === 'open' && hasHand && !state.open){
     handState.lastTrigger = now;
     openCard('hand');
-  } else if (g === 'fist' && hasHand && now - handState.since > 420 && state.open){
+  } else if (g === 'fist' && hasHand && state.open){
     handState.lastTrigger = now;
     closeCard('hand');
   }
@@ -6339,6 +6349,7 @@ function tick(now){
 async function waitFonts(){
   if (!document.fonts || !document.fonts.load) return;
   try{
+    const to = (ms) => new Promise(r => setTimeout(r, ms));
     await Promise.race([
       Promise.all([
         document.fonts.load('400 100px "Great Vibes"'),
@@ -6346,9 +6357,9 @@ async function waitFonts(){
         document.fonts.load('400 40px "Cormorant Garamond"'),
         document.fonts.load('400 20px "Inter"')
       ]),
-      new Promise(r => setTimeout(r, 2600))
+      to(2200)
     ]);
-    await document.fonts.ready;
+    await Promise.race([document.fonts.ready, to(700)]);
   } catch (e) { /* 字体加载失败也没关系，会自动降级 */ }
 }
 
@@ -6439,7 +6450,21 @@ function showFatal(err){
 }
 
 boot().catch(showFatal);
+
+/* 摄像头开着时给一个开合按钮：手势认不准也能用 */
+(function(){
+  const fab = document.getElementById('cardFab');
+  if (!fab) return;
+  function syncFab(){ fab.textContent = state.open ? '合上贺卡' : '打开贺卡'; }
+  fab.addEventListener('click', function(){
+    if (state.open) closeCard('fab'); else openCard('fab');
+    syncFab();
+  });
+  setInterval(syncFab, 600);
+  window.__showFab = function(){ fab.style.display = 'block'; syncFab(); };
+})();
 </script>
+<button id="cardFab" style="position:fixed;left:16px;bottom:20px;z-index:60;display:none;padding:9px 16px;border-radius:999px;border:1px solid rgba(232,194,149,.34);background:rgba(18,14,11,.74);color:#e8c295;font:500 12px/1.2 Inter,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.1em">合上贺卡</button>
 </body>
 </html>
 
