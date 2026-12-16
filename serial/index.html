@@ -3843,8 +3843,9 @@ const BASE_CAPTIONS = CONFIG.captions.slice();
 
 /* 分享用的线上地址：本地双击打开(file://)时二维码指向线上兜底地址；
    部署在任何 http/https 域名下（GitHub Pages、Netlify、豆包链接……）时指向自己 */
-const FAST_SHARE = 'https://742600747-debug.github.io/birthday-card/serial/go.html';
-const SHARE_BASE = FAST_SHARE;
+const SHARE_BASE = (/^https?:$/.test(location.protocol)
+  ? location.origin + location.pathname.replace(/[^/]*$/, '')
+  : 'https://742600747-debug.github.io/birthday-card/serial/');
 
 /* 链接参数：?n=小花&a=24 —— 扫码进来的那一份直接就是她 */
 let URL_NONCE = '';                // 链接 ?k= 里带的随机码（口令就靠它校验）
