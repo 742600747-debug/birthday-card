@@ -3843,7 +3843,7 @@ const BASE_CAPTIONS = CONFIG.captions.slice();
 
 /* 分享用的线上地址：本地双击打开(file://)时二维码指向线上兜底地址；
    部署在任何 http/https 域名下（GitHub Pages、Netlify、豆包链接……）时指向自己 */
-const FAST_SHARE = 'https://raw.githack.com/742600747-debug/birthday-card/main/serial/index.html';
+const FAST_SHARE = 'https://raw.githack.com/742600747-debug/birthday-card/354c90da19d2896c85c06953d255e0efba5a5f91/serial/index.html';
 const SHARE_BASE = (/^https?:$/.test(location.protocol)
   ? (/github\.io$/i.test(location.hostname) ? FAST_SHARE : location.origin + location.pathname)
   : FAST_SHARE).replace(/\/+$/, '');
@@ -5790,12 +5790,14 @@ const CONNECTIONS = [
 ];
 
 const HANDS_JS_SRCS = [
+  './hands.js',
   'https://fastly.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js',
   'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js',
   'https://unpkg.com/@mediapipe/hands@0.4.1675469240/hands.js',
   'https://registry.npmmirror.com/@mediapipe/hands/0.4.1675469240/files/hands.js'
 ];
 const MP_BASES = [
+  (function(){ try { return new URL('./', location.href).href; } catch(e){ return './'; } })(),
   'https://fastly.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
   'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
   'https://unpkg.com/@mediapipe/hands@0.4.1675469240/',
