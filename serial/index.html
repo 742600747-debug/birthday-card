@@ -5826,6 +5826,35 @@ window.__probeMpBase = async function(){
   }
   return window.__MP_BASE;
 };
+window.__mpPct = -1;
+window.__prefetchMp = async function(base, onP){
+  const FILES = [['hands.binarypb', 550], ['hand_landmark_lite.tflite', 907411],
+                 ['hands_solution_packed_assets_loader.js', 8327], ['hands_solution_simd_wasm_bin.js', 276479],
+                 ['hands_solution_simd_wasm_bin.wasm', 6026259], ['hands_solution_packed_assets.data', 4326731]];
+  let total = 0;
+  for (let i = 0; i < FILES.length; i++) total += FILES[i][1];
+  let got = 0;
+  for (let i = 0; i < FILES.length; i++){
+    const before = got;
+    try{
+      const r = await fetch(base + FILES[i][0], { cache: 'force-cache' });
+      if (r.ok && r.body){
+        const rd = r.body.getReader();
+        while (true){
+          const s = await rd.read();
+          if (s.done) break;
+          got += (s.value && s.value.length) || 0;
+          if (onP) onP(Math.min(99, Math.round(got / total * 100)));
+        }
+      }
+    }catch(e){}
+    // 某文件取不到也补齐它的份额，避免进度条卡住不动
+    const lack = FILES[i][1] - (got - before);
+    if (lack > 0) got += lack;
+    if (onP) onP(Math.min(99, Math.round(got / total * 100)));
+  }
+  if (onP) onP(100);
+};
 let handsLibPromise = null;
 function loadHandsLib(){
   if (window.Hands) return Promise.resolve();
@@ -5874,10 +5903,15 @@ async function startCamera(){
   setCamLabel('loading');
   let __mpSec = 0;
   clearInterval(window.__mpTick);
+  window.__mpPct = -1;
   window.__mpTick = setInterval(function(){
     __mpSec++;
     const el = document.getElementById('pipLabel');
-    if (el) el.textContent = '加载手势模型 ' + __mpSec + 's…';
+    if (!el) return;
+    const pc = window.__mpPct;
+    el.textContent = (pc >= 0)
+      ? ('模型 ' + pc + '% · 已等 ' + __mpSec + 's')
+      : ('准备中 ' + __mpSec + 's…');
   }, 1000);
   try{
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -5901,6 +5935,16 @@ async function startCamera(){
     }
 
     try { await window.__probeMpBase(); } catch (e0) {}
+    try {
+      await Promise.race([
+        window.__prefetchMp(window.__MP_BASE || MP_BASES[0], function (p) {
+          window.__mpPct = p;
+          const el = document.getElementById('pipLabel');
+          if (el) el.textContent = p >= 100 ? '模型就绪 · 正在启动识别' : ('模型 ' + p + '%');
+        }),
+        new Promise(function (res) { setTimeout(res, 75000); })
+      ]);
+    } catch (e2) {}
     handsModel = new Hands({
       locateFile: (file) => (window.__MP_BASE || MP_BASES[0]) + file
     });
@@ -6056,7 +6100,7 @@ function drawSkeleton(lm){
 }
 
 function setCamLabel(mode){
-  clearInterval(window.__mpTick);
+  if (mode !== 'loading') clearInterval(window.__mpTick);
   const map = {
     idle:   ['手势', '待机'],
     loading:['加载中', '加载中…'],
