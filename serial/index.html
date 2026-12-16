@@ -763,6 +763,33 @@ body.is-locked #hintBar{ opacity:0; }
    11. 管理员模式（口令生成器）
       只给贺卡的管理员用：管理员密码 → 填名字年龄 → 得到口令
    ========================================================================== */
+/* 扫码开卡：口令对了先出这张码，手机扫开才进到贺卡里 */
+#qrBox{
+  position:fixed; inset:0; z-index:140; display:none; place-items:center; padding:22px;
+  background:rgba(4,9,7,.86);
+  -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);
+}
+#qrBox.on{ display:grid; }
+.qr-card{
+  position:relative; width:min(86vw,330px); padding:28px 22px 22px; border-radius:22px; text-align:center;
+  background:linear-gradient(165deg,#103027,#07160f 65%);
+  border:1px solid rgba(226,197,132,.36);
+  box-shadow:0 30px 90px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.03) inset;
+}
+.qr-close{
+  position:absolute; top:10px; right:12px; width:30px; height:30px; border:0; border-radius:50%;
+  background:rgba(255,255,255,.06); color:rgba(233,228,214,.7); font-size:13px; cursor:pointer;
+}
+.qr-kicker{ margin:0 0 6px; font-size:10px; letter-spacing:.3em; color:rgba(226,197,132,.72); }
+.qr-title{ margin:0 0 18px; font-size:17px; letter-spacing:.1em; color:#f6e7c2; font-weight:500; }
+#qrImg{
+  width:196px; height:196px; display:block; margin:0 auto; padding:9px;
+  border-radius:12px; background:#fff;
+}
+.qr-note{ margin:16px 0 0; font-size:11px; line-height:1.9; color:rgba(233,228,214,.6); }
+.qr-url{ margin:8px 0 0; font-size:9px; line-height:1.6; color:rgba(233,228,214,.38); word-break:break-all; }
+.qr-fallback{ margin:14px 0 0; font-size:11px; color:rgba(240,180,160,.85); }
+
 #gate{
   position:fixed; inset:0; z-index:130;
   display:grid; place-items:center; padding:18px;
@@ -1138,17 +1165,30 @@ body.is-locked #hintBar{ opacity:0; }
     <div id="pAskBox">
       <p class="pn-askLabel">把下面这串「序列号」发给管理员</p>
       <p class="pn-askCode" id="pAskCode">XM-4K7Q-9Z3P</p>
-      <p class="pn-askNote">管理员会回你一串 8 位口令；<br>填到上面的口令框，再点「打开贺卡」。<br>每次生成都会换新的序列号和新口令。</p>
+      <p class="pn-askNote">管理员会回你一串 8 位口令；<br>填到上面的口令框，再点「生成二维码」。<br>每次生成都会换新的序列号和新口令。</p>
       <button class="btn ghost" id="pAskCopy" type="button">复制序列号</button>
     </div>
 
     <div class="pn-row">
-      <button class="btn on" id="pApply">打开贺卡</button>
+      <button class="btn on" id="pApply">生成二维码</button>
     </div>
 
-    <p class="pn-hint">序列号和口令只写在这一张卡上，不会保存、不会上传。</p>
+    <p class="pn-hint">口令对了会出二维码，用手机扫码才进得去；这些内容不会保存、不会上传。</p>
     <!-- 管理员专用：右下角这颗星星，点开要输管理员密码 -->
     <button class="pn-owner" id="pOwner" type="button" title="管理员入口" aria-label="管理员入口">★</button>
+  </div>
+</div>
+
+<!-- 扫码开卡：口令对了先出这张码，用手机扫开才进到贺卡里 -->
+<div id="qrBox" aria-hidden="true">
+  <div class="qr-card" role="dialog" aria-modal="true" aria-label="扫码打开贺卡">
+    <button class="qr-close" id="qrClose" type="button" aria-label="关闭">✕</button>
+    <p class="qr-kicker">口令正确</p>
+    <h3 class="qr-title">用手机扫这张码</h3>
+    <img id="qrImg" alt="扫码打开圣诞贺卡">
+    <p class="qr-fallback" id="qrFallback" hidden>二维码没画出来，把下面这行网址复制到手机浏览器打开：</p>
+    <p class="qr-url" id="qrUrl"></p>
+    <p class="qr-note">扫码后直接进贺卡：蜡烛、三章和随机祝福都在里面。<br>这张码只对应你刚填的那一串序列号。</p>
   </div>
 </div>
 
@@ -1485,7 +1525,15 @@ function applyPersona(rawName, rawAge){
 
   // 地址栏同步（file:// 下会抛错，忽略即可）
   try {
-    const qs = URL_NONCE ? '?k=' + URL_NONCE : '';
+    const keep = new URLSearchParams(location.search);
+    const parts = URL_NONCE ? ['k=' + URL_NONCE] : [];
+    const kt = (keep.get('t') || '').trim();
+    if (URL_NONCE && kt && qrTicketOk(kt, URL_NONCE)) parts.push('t=' + kt);
+    const kn = (keep.get('n') || '').trim();
+    if (kn) parts.push('n=' + encodeURIComponent(kn));
+    const ka = (keep.get('a') || '').trim();
+    if (ka) parts.push('a=' + encodeURIComponent(ka));
+    const qs = parts.length ? '?' + parts.join('&') : '';
     history.replaceState(null, '', qs);
   } catch (e) {}
 
@@ -2637,6 +2685,42 @@ function updatePhotoCount(){
   $('#photoIdx').textContent = n ? ((state.activePhoto + 1) + ' / ' + n) : '0 / 0';
 }
 
+/* 扫码票据：序列号 + secret 派生，跟口令是两个盐；没口令算不出来 */
+function qrTicket(nonce){
+  return gateCode('QR' + String(nonce || '').toUpperCase()).replace(/-/g, '');
+}
+function qrTicketOk(input, nonce){
+  const raw = String(input || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  if (!raw || !nonce) return false;
+  return raw === qrTicket(nonce);
+}
+
+/* 扫码链接：序列号 + 票据 + 名字年龄（名字年龄只决定卡上写谁） */
+function qrLink(nonce, name, age){
+  let u = SHARE_BASE.replace(/\/+$/, '') + '/?k=' + nonce + '&t=' + qrTicket(nonce);
+  if (name) u += '&n=' + encodeURIComponent(name);
+  if (age) u += '&a=' + encodeURIComponent(age);
+  return u;
+}
+
+function showQR(url){
+  const box = $('#qrBox');
+  if (!box) return;
+  const img = $('#qrImg');
+  const data = makeQR(url);
+  if (data){ img.src = data; img.hidden = false; $('#qrFallback').hidden = true; }
+  else { img.hidden = true; $('#qrFallback').hidden = false; }
+  $('#qrUrl').textContent = url;
+  box.classList.add('on');
+  box.setAttribute('aria-hidden', 'false');
+}
+function hideQR(){
+  const box = $('#qrBox');
+  if (!box) return;
+  box.classList.remove('on');
+  box.setAttribute('aria-hidden', 'true');
+}
+
 /* 用 qrcode-generator 现画一张二维码（返回 dataURL；库没加载成功就返回空） */
 function makeQR(text){
   if (typeof qrcode === 'undefined') return '';
@@ -3411,12 +3495,13 @@ function bindUI(){
     const nameIn = ($('#pName').value || '').trim().slice(0, 12);
     const ageIn = ($('#pAge').value || '').replace(/[^0-9]/g, '').slice(0, 3);
     applyPersona(nameIn || CONFIG.name, ageIn);   // 填了就写这个名字，没填沿用链接里的名字或「朋友」
-    state.unlocked = true;                 // 解锁：贺卡、章节、祝福语从这里才出现
+    // 口令对了先出二维码：得用手机扫码打开，才真正进到贺卡里
+    showQR(qrLink(nonce, nameIn || CONFIG.name, ageIn));
     closePersona();
-    unlockAudio();
-    toast('口令正确 · Merry Christmas');
+    toast('口令正确 · 用手机扫码打开贺卡');
   };
   $('#pApply').addEventListener('click', doApply);
+  $('#qrClose').addEventListener('click', () => { hideQR(); openPersona(); });
   ['#pSerial', '#pName', '#pAge', '#pCode'].forEach(sel => {
     $(sel).addEventListener('keydown', (e) => { if (e.key === 'Enter') doApply(); });
   });
@@ -3469,7 +3554,7 @@ function bindUI(){
     $('#gCode').textContent = code;
     $('#gNote').innerHTML =
       '序列号：<b style="color:#ffe6bd">' + app.serial + '</b><br>'
-      + '把口令 <b style="color:#ffe6bd">' + code + '</b> 回给 TA，让对方填这一串序列号 + 口令，再点「打开贺卡」。<br>'
+      + '把口令 <b style="color:#ffe6bd">' + code + '</b> 回给 TA，让对方填这一串序列号 + 口令，再点「生成二维码」。<br>'
       + '一个序列号只对应一串口令；对方重新生成新的序列号，就要再审批一次。';
     $('#gOut').classList.add('on');
     $('#gOut').dataset.code = code;
@@ -3698,8 +3783,18 @@ async function boot(){
   makeSnow();
   requestAnimationFrame(tick);
 
-  // 第一屏一律是口令锁屏：没有口令，看不到贺卡，也看不到祝福语
-  setTimeout(() => openPersona(true), 420);
+  // 扫码进来的（?k= 且票据 t 对）直接放行；否则第一屏仍是口令锁屏
+  const scanned = (function(){
+    let t = '';
+    try { t = (new URLSearchParams(location.search).get('t') || '').trim(); } catch (e) { t = ''; }
+    return !!(GATE.on && URL_NONCE && t && qrTicketOk(t, URL_NONCE));
+  })();
+  if (scanned){
+    state.unlocked = true;               // 扫码票 = 口令已付过，贺卡和祝福才出现
+    applyPersona(CONFIG.name, CONFIG.age ? String(CONFIG.age) : '');
+  } else {
+    setTimeout(() => openPersona(true), 420);
+  }
 
   // 备用入口：链接后面加 ?owner=1 直接进「审批 · 发口令」
   // （顶栏那个「管理员」按钮嫌显眼、删掉之后，就靠这个进来）
