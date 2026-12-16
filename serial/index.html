@@ -5828,25 +5828,30 @@ window.__prefetchMp = async function(base, onP){
   let total = 0;
   for (let i = 0; i < FILES.length; i++) total += FILES[i][1];
   let got = 0;
-  for (let i = 0; i < FILES.length; i++){
-    const before = got;
-    try{
-      const r = await fetch(base + FILES[i][0], { cache: 'force-cache' });
-      if (r.ok && r.body){
-        const rd = r.body.getReader();
-        while (true){
-          const s = await rd.read();
-          if (s.done) break;
-          got += (s.value && s.value.length) || 0;
-          if (onP) onP(Math.min(99, Math.round(got / total * 100)));
-        }
-      }
-    }catch(e){}
-    // 某文件取不到也补齐它的份额，避免进度条卡住不动
-    const lack = FILES[i][1] - (got - before);
-    if (lack > 0) got += lack;
+  function bump(n){
+    got += n;
     if (onP) onP(Math.min(99, Math.round(got / total * 100)));
   }
+  await Promise.all(FILES.map(function(f){
+    return (async function(){
+      let mine = 0;
+      try{
+        const opt = { cache: 'force-cache' };
+        try { if (window.AbortSignal && AbortSignal.timeout) opt.signal = AbortSignal.timeout(20000); } catch (e0) {}
+        const r = await fetch(base + f[0], opt);
+        if (r.ok && r.body){
+          const rd = r.body.getReader();
+          while (true){
+            const s = await rd.read();
+            if (s.done) break;
+            const n = (s.value && s.value.length) || 0;
+            mine += n; bump(n);
+          }
+        }
+      }catch(e){}
+      if (mine < f[1]) bump(f[1] - mine);
+    })();
+  }));
   if (onP) onP(100);
 };
 let handsLibPromise = null;
@@ -5944,7 +5949,7 @@ async function startCamera(){
             const el = document.getElementById('pipLabel');
             if (el) el.textContent = p >= 100 ? '模型就绪 · 正在启动识别' : ('模型 ' + p + '%');
           }).then(function(){ mpReady = true; window.__MP_BASE = MP_BASES[bi]; }),
-          new Promise(function (_, rej) { setTimeout(function(){ rej(new Error('slow')); }, 12000); })
+          new Promise(function (_, rej) { setTimeout(function(){ rej(new Error('slow')); }, 8000); })
         ]);
       } catch (e2) {}
     }
@@ -6027,8 +6032,8 @@ function onHands(results){
   }
 
   let g = 'none';
-  if (ext >= 4 || (curl < 0.55 && spread > 1.85)) g = 'open';
-  else if (ext <= 1 || (curl > 1.20 && spread < 1.75)) g = 'fist';
+  if (ext >= 4 || (ext >= 3 && curl < 0.95 && spread > 1.9)) g = 'open';
+  else if (ext <= 1 || (curl > 1.10 && spread < 1.80)) g = 'fist';
 
   setGesture(g, true);
   try {
@@ -6672,6 +6677,26 @@ try {
     setTimeout(function(){ location.reload(); }, 1500);
   }, false);
 } catch (e) {}
+
+/* 进卡 5 秒后悄悄预热手势模型：点「手势」时不用再等 11MB 下载 */
+(function(){
+  try{
+    var c = navigator.connection || {};
+    if (c.saveData) return;
+    if (/(^|-)2g$/.test(c.effectiveType || '')) return;
+  }catch(e){}
+  function warmMp(){
+    try { if (typeof handState !== 'undefined' && handState.ready) return; } catch(e){}
+    try { if (typeof loadHandsLib === 'function') loadHandsLib().catch(function(){}); } catch(e){}
+    try{
+      if (window.__mpWarmed) return;
+      if (typeof window.__prefetchMp !== 'function') return;
+      window.__mpWarmed = true;
+      window.__prefetchMp(window.__MP_BASE || MP_BASES[0], function(){}).catch(function(){});
+    }catch(e){}
+  }
+  setTimeout(warmMp, 5000);
+})();
 
 /* 预览面板的 × ：停流 + 收起，随时能退出摄像头 */
 (function(){
