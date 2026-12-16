@@ -1040,6 +1040,7 @@ body.is-locked #hintBar{ opacity:0; }
   <video id="cam" playsinline muted autoplay></video>
   <canvas id="camCanvas" width="160" height="120"></canvas>
   <div class="lab" id="pipLabel">待机</div>
+  <button id="pipClose" aria-label="关闭摄像头" style="position:absolute;top:-9px;right:-9px;width:24px;height:24px;border-radius:50%;border:1px solid rgba(232,194,149,.5);background:rgba(18,14,11,.92);color:#e8c295;font:600 13px/1 ui-sans-serif,sans-serif;cursor:pointer;padding:0">×</button>
 </div>
 
 <!-- 章节层 -->
@@ -4902,10 +4903,16 @@ function bindDrag(){
     const wasClick = state.drag.moved < 7;
     state.drag.active = false;
     canvas.classList.remove('dragging');
-    if (wasClick && !state.open){
-      // 点击闭着的贺卡 → 打开
-      openCard('click');
-      unlockAudio();
+    if (wasClick){
+      if (!state.open){
+        // 点击闭着的贺卡 → 打开
+        openCard('click');
+        unlockAudio();
+      } else if (!state.chapters){
+        // 已经打开、章节还没铺满 → 再点一下合上
+        closeCard('click');
+        unlockAudio();
+      }
     }
   };
   canvas.addEventListener('pointerdown', onDown);
@@ -6452,22 +6459,55 @@ function showFatal(err){
 
 boot().catch(showFatal);
 
-/* 摄像头开着时给一个开合按钮：手势认不准也能用 */
+/* 开合按钮：手势认不准、或摄像头根本没开，也能一键开合。
+   注意：按钮在脚本之后才解析，直接 getElementById 会拿到 null，必须重试绑定。 */
 (function(){
-  const fab = document.getElementById('cardFab');
-  if (!fab) return;
-  function syncFab(){ fab.textContent = state.open ? '合上贺卡' : '打开贺卡'; }
-  fab.addEventListener('click', function(){
-    if (state.open) closeCard('fab'); else openCard('fab');
-    syncFab();
-    if (typeof updateHints === 'function') updateHints();
-  });
-  setInterval(syncFab, 600);
-  window.__showFab = function(){ fab.style.display = 'block'; syncFab(); };
-  (function waitFab(){ setTimeout(function(){ if ((typeof state !== 'undefined') && (state.unlocked || state.open)) window.__showFab(); else waitFab(); }, 1500); })();
+  var fab = null, bound = false;
+  function syncFab(){ if (fab) fab.textContent = state.open ? '✕ 合上贺卡' : '打开贺卡'; }
+  function bind(){
+    if (!fab) fab = document.getElementById('cardFab');
+    if (fab && !bound){
+      bound = true;
+      fab.addEventListener('click', function(){
+        if (state.open) closeCard('fab'); else openCard('fab');
+        syncFab();
+        if (typeof updateHints === 'function') updateHints();
+      });
+      setInterval(syncFab, 500);
+      syncFab();
+    }
+    if (!bound) setTimeout(bind, 200);
+  }
+  bind();
+  window.__showFab = function(){ bind(); if (fab) fab.style.display = 'block'; syncFab(); };
+  (function waitFab(){ setTimeout(function(){ if ((typeof state !== 'undefined') && (state.unlocked || state.open)) window.__showFab(); else waitFab(); }, 1200); })();
+})();
+
+/* 预览面板的 × ：停流 + 收起，随时能退出摄像头 */
+(function(){
+  function bindPip(){
+    var b = document.getElementById('pipClose');
+    if (!b){ setTimeout(bindPip, 200); return; }
+    b.addEventListener('click', function(e){
+      e.preventDefault(); e.stopPropagation();
+      try{
+        var v = document.getElementById('cam');
+        if (v && v.srcObject){ v.srcObject.getTracks().forEach(function(t){ t.stop(); }); v.srcObject = null; }
+      }catch(err){}
+      try{
+        if (typeof state !== 'undefined') state.camOn = false;
+        if (typeof handState !== 'undefined') handState.ready = false;
+        var pip = document.getElementById('pip');
+        if (pip) pip.classList.remove('show');
+        if (typeof setCamLabel === 'function') setCamLabel('idle');
+        if (typeof updateHints === 'function') updateHints();
+      }catch(err){}
+    });
+  }
+  bindPip();
 })();
 </script>
-<button id="cardFab" style="position:fixed;left:16px;bottom:20px;z-index:60;display:none;padding:9px 16px;border-radius:999px;border:1px solid rgba(232,194,149,.34);background:rgba(18,14,11,.74);color:#e8c295;font:500 12px/1.2 Inter,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.1em">合上贺卡</button>
+<button id="cardFab" style="position:fixed;left:16px;bottom:24px;z-index:70;display:none;padding:11px 18px;border-radius:999px;border:1px solid rgba(232,194,149,.55);background:rgba(18,14,11,.86);color:#e8c295;font:600 13px/1.2 Inter,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.12em;box-shadow:0 8px 24px rgba(0,0,0,.55)">✕ 合上贺卡</button>
 </body>
 </html>
 
