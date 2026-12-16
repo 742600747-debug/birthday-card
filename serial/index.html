@@ -1113,6 +1113,19 @@ body.is-locked #hintBar{ opacity:0; }
       </span>
     </label>
 
+    <!-- 名字和年龄只影响卡上写谁，跟口令无关；留空就写「朋友」、不显示年龄 -->
+    <label class="pn-field"><span>名字（可留空）</span>
+      <span class="pn-wrap">
+        <input id="pName" type="text" maxlength="12" placeholder="想写谁就填谁，不填就是「朋友」" autocomplete="off" spellcheck="false">
+      </span>
+    </label>
+
+    <label class="pn-field"><span>年龄（可留空）</span>
+      <span class="pn-wrap">
+        <input id="pAge" type="text" inputmode="numeric" maxlength="3" placeholder="例如 23，不填就不显示" autocomplete="off" spellcheck="false">
+      </span>
+    </label>
+
     <!-- 口令：序列号发给管理员，管理员审批后回一串口令，填进来才能打开贺卡 -->
     <label class="pn-field" id="pCodeField"><span>口令</span>
       <span class="pn-wrap">
@@ -1214,6 +1227,7 @@ body.is-locked #hintBar{ opacity:0; }
 /* ============================ 1. CONFIG =================================== */
 const CONFIG = {
   name: '朋友',
+  age: 0,                                    // 0 = 没填，封面就不显示年龄
   year: 2026,                                // ← 只影响封面/内页底部那行「12 · 25」
   coverKicker: 'A LITTLE GIFT FOR',
   coverTitle: 'Merry Christmas',
@@ -1431,13 +1445,20 @@ let PERSONA_FROM_URL = false;      // 带名字的链接进来 = 名字年龄已
     CONFIG.name = rawName.slice(0, 12);
     CONFIG.insideGreeting = '亲爱的 ' + CONFIG.name + '，';
   }
+  const rawAge = (p.get('a') || p.get('age') || '').trim();
+  if (rawAge){
+    const an = parseInt(rawAge, 10);
+    if (an > 0 && an < 130) CONFIG.age = an;
+  }
   if (rawNonce) URL_NONCE = rawNonce;
 })();
 
 /* 改名字：封面、内页、顶栏、树下的祝福全跟着换 */
-function applyPersona(rawName){
+function applyPersona(rawName, rawAge){
   const name = (rawName || '').trim().slice(0, 12);
   if (name) CONFIG.name = name;
+  const ageN = parseInt(rawAge, 10);
+  CONFIG.age = (ageN > 0 && ageN < 130) ? ageN : 0;
 
   CONFIG.insideGreeting = '亲爱的 ' + CONFIG.name + '，';
   CONFIG.insideLines = BASE_LINES.slice();
@@ -1826,6 +1847,17 @@ function buildCoverTexture(){
   }
   x.fillText(CONFIG.name, W / 2, 592);
   x.restore();
+
+  // 年龄：填了才画，名字下面一行小金字
+  if (CONFIG.age){
+    x.save();
+    x.shadowColor = 'rgba(0,0,0,.5)';
+    x.shadowBlur = 9;
+    x.fillStyle = 'rgba(247,222,172,.95)';
+    x.font = '500 32px "Inter", system-ui, sans-serif';
+    letterSpaced(x, CONFIG.age + ' 岁', W / 2, 656, 6);
+    x.restore();
+  }
 
   drawTreeArt(x, W / 2, 1200, 1);
 
@@ -3303,18 +3335,20 @@ function bindUI(){
     if (!state.unlocked){
       const local = loadApply();
       $('#pSerial').value = URL_NONCE ? serialOf(URL_NONCE) : (local && local.serial ? local.serial : '');
+      $('#pName').value = PERSONA_FROM_URL ? CONFIG.name : '';
+      $('#pAge').value = CONFIG.age ? String(CONFIG.age) : '';
       $('#pCode').value = '';
       $('#pCodeField').style.display = GATE.on ? '' : 'none';
       $('#pAsk').style.display = GATE.on ? '' : 'none';
       $('#pAskBox').classList.remove('on');
       if (URL_NONCE){
         $('#pTitle').textContent = '请输入口令';
-        $('#pSub').textContent = '这份圣诞卡已绑定序列号，填管理员给你的 8 位口令就能打开';
+        $('#pSub').textContent = '序列号已经填好，写上名字、填上管理员给你的 8 位口令就能打开';
         $('#pAsk').style.display = 'none';
-        setTimeout(() => { try { $('#pCode').focus(); } catch (e) {} }, 320);
+        setTimeout(() => { try { $('#pName').focus(); } catch (e) {} }, 320);
       } else {
         $('#pTitle').textContent = '输入序列号 · 领取圣诞卡';
-        $('#pSub').textContent = '没有序列号？点「生成一个」，把生成的一串发给管理员';
+        $('#pSub').textContent = '没有序列号？点「生成一个」，把生成的一串发给管理员；名字想写谁就填谁';
         setTimeout(() => { try { $('#pSerial').focus(); $('#pSerial').select(); } catch (e) {} }, 320);
       }
     }
@@ -3374,14 +3408,16 @@ function bindUI(){
     }
     URL_NONCE = nonce;                     // 地址栏带上序列号，这条链接后面照样能用
     $('#pSerial').value = serialIn.serial;
-    applyPersona(CONFIG.name);             // 名字来自链接 ?n=，没带就用默认称呼
+    const nameIn = ($('#pName').value || '').trim().slice(0, 12);
+    const ageIn = ($('#pAge').value || '').replace(/[^0-9]/g, '').slice(0, 3);
+    applyPersona(nameIn || CONFIG.name, ageIn);   // 填了就写这个名字，没填沿用链接里的名字或「朋友」
     state.unlocked = true;                 // 解锁：贺卡、章节、祝福语从这里才出现
     closePersona();
     unlockAudio();
     toast('口令正确 · Merry Christmas');
   };
   $('#pApply').addEventListener('click', doApply);
-  ['#pSerial', '#pCode'].forEach(sel => {
+  ['#pSerial', '#pName', '#pAge', '#pCode'].forEach(sel => {
     $(sel).addEventListener('keydown', (e) => { if (e.key === 'Enter') doApply(); });
   });
 
