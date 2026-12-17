@@ -829,9 +829,15 @@ body.is-locked #hintBar{ opacity:0; }
   border-radius:0; background:#fff; max-width:100%;
   image-rendering:pixelated; -ms-interpolation-mode:nearest-neighbor;
 }
-.qr-card.wide{ width:min(96vw,432px); padding:24px 12px 16px; }
+.qr-card.wide{ width:min(96vw,512px); padding:24px 12px 16px; }
 .qr-note{ margin:16px 0 0; font-size:11px; line-height:1.9; color:rgba(233,228,214,.6); }
 .qr-url{ margin:8px 0 0; font-size:9px; line-height:1.6; color:rgba(233,228,214,.38); word-break:break-all; }
+.qr-copy{
+  margin:12px auto 0; display:block; padding:8px 16px; border-radius:999px; cursor:pointer;
+  font-family:var(--ui); font-size:11px; letter-spacing:.06em; color:rgba(246,227,196,.85);
+  background:rgba(255,255,255,.06); border:1px solid rgba(232,194,149,.35);
+}
+.qr-copy:active{ background:rgba(255,255,255,.12); }
 .qr-fallback{ margin:14px 0 0; font-size:11px; color:rgba(240,180,160,.85); }
 
 #gate{
@@ -1257,6 +1263,7 @@ body.is-locked #hintBar{ opacity:0; }
     <img id="qrImg" alt="扫码打开圣诞贺卡">
     <p class="qr-fallback" id="qrFallback" hidden>二维码没画出来，把下面这行网址复制到手机浏览器打开：</p>
     <p class="qr-url" id="qrUrl"></p>
+    <button class="qr-copy" id="qrCopy" type="button">复制链接（扫不动就用这个发给对方）</button>
     <p class="qr-note">扫码后直接进贺卡：蜡烛、三章和随机祝福都在里面。<br>这张码只对应你刚填的那一串序列号。</p>
   </div>
 </div>
@@ -4181,9 +4188,10 @@ function drawBunting(ctx, x0, y, w){
 
 /* —— 封面 —— */
 function buildCoverTexture(){
-  const W = 1100, H = 1430;
-  const c = makeCanvas(W, H);
+  const W = 1100, H = 1430, K = CARD_TEX_SCALE;
+  const c = makeCanvas(Math.round(W * K), Math.round(H * K));
   const x = c.getContext('2d');
+  x.scale(K, K);          // 画布放大 K 倍，坐标仍按 1100×1430 写，字就细了
 
   const bg = x.createLinearGradient(0, 0, W * .42, H);
   bg.addColorStop(0, '#0a2019');
@@ -4322,14 +4330,15 @@ function buildCoverTexture(){
 
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   return t;
 }
 /* —— 内页（祝福语） —— */
 function buildInsideTexture(){
-  const W = 1100, H = 1430;
-  const c = makeCanvas(W, H);
+  const W = 1100, H = 1430, K = CARD_TEX_SCALE;
+  const c = makeCanvas(Math.round(W * K), Math.round(H * K));
   const x = c.getContext('2d');
+  x.scale(K, K);          // 画布放大 K 倍，坐标仍按 1100×1430 写，字就细了
 
   const bg = x.createLinearGradient(0, 0, W * .2, H);
   bg.addColorStop(0, '#fdf8ec');
@@ -4432,15 +4441,16 @@ function buildInsideTexture(){
 
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   return t;
 }
 
 /* —— 封面内侧（翻开后看到的装饰面） —— */
 function buildInnerCoverTexture(){
-  const W = 1100, H = 1430;
-  const c = makeCanvas(W, H);
+  const W = 1100, H = 1430, K = CARD_TEX_SCALE;
+  const c = makeCanvas(Math.round(W * K), Math.round(H * K));
   const x = c.getContext('2d');
+  x.scale(K, K);          // 画布放大 K 倍，坐标仍按 1100×1430 写，字就细了
 
   const bg = x.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#081a14');
@@ -4514,7 +4524,7 @@ function buildInnerCoverTexture(){
 
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   return t;
 }
 /* 贺卡背面 / 圆点精灵 */
@@ -4533,6 +4543,9 @@ function buildDotTexture(){
   return t;
 }
 
+/* 卡面贴图分辨率倍数：1.45 → 实际 1595×2074，字边不再糊（手机上尤其明显） */
+const CARD_TEX_SCALE = 1.45;
+
 /* ============================ 4. Three.js 场景 ============================ */
 const CARD_W = 3.0;
 const CARD_H = 3.9;
@@ -4547,7 +4560,7 @@ let baseDist = 8;
 function initThree(){
   const canvas = $('#gl');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, (window.innerWidth < 820 ? 1.6 : 2)));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, (window.innerWidth < 820 ? 2 : 2.5)));
   renderer.setClearColor(0x000000, 0);
   renderer.outputEncoding = THREE.sRGBEncoding;
 
@@ -5224,8 +5237,10 @@ function shrinkPhoto(file, size, q, cb){
 
 /* 从大到小试，装进二维码为止 */
 function fitPhoto(file, finish){
-  // 照片要塞进二维码里：base64 段压到 560 字以内，码才不至于密到扫不动
-  const steps = [[112, 0.55], [96, 0.5], [88, 0.46], [80, 0.46], [72, 0.46], [64, 0.46], [56, 0.5], [48, 0.55], [40, 0.6], [32, 0.7]];
+  // 照片要塞进二维码里：base64 段压到 1080 字以内（比原来宽松一倍），先试清楚的尺寸再往下降
+  const steps = [[208, 0.62], [190, 0.6], [172, 0.58], [156, 0.56], [144, 0.54], [132, 0.52],
+                 [120, 0.5], [112, 0.5], [104, 0.48], [96, 0.48], [88, 0.46], [80, 0.46],
+                 [72, 0.46], [64, 0.46], [56, 0.5], [48, 0.55], [40, 0.6], [32, 0.7]];
   let i = 0;
   let best = '';
   const step = () => {
@@ -5235,7 +5250,7 @@ function fitPhoto(file, finish){
       if (data && data.indexOf('base64,') > 0){
         const b64 = String(data).split(',')[1] || '';
         best = data;                            // 越往后越小，留下最小的那张兜底
-        if (b64.length <= 560){ finish(data); return; }
+        if (b64.length <= 1080){ finish(data); return; }
       }
       step();
     });
@@ -5303,7 +5318,7 @@ function showQR(url){
   const card0 = box.querySelector('.qr-card');
   if (card0) card0.classList.toggle('wide', url.length > 420);
   const wideNow = url.length > 420;
-  const cardW0 = Math.min(window.innerWidth * (wideNow ? 0.96 : 0.86), wideNow ? 432 : 330);
+  const cardW0 = Math.min(window.innerWidth * (wideNow ? 0.96 : 0.86), wideNow ? 512 : 330);
   const room0 = Math.max(200, Math.round(cardW0) - 26);   // 弹层这会儿还没显示，量不到宽度，按样式算
   const data = makeQR(url, room0);
   if (data){
@@ -5314,6 +5329,7 @@ function showQR(url){
     };
   }
   else { img.hidden = true; $('#qrFallback').hidden = false; }
+  window.__qrUrlFull = url;
   $('#qrUrl').textContent = url.length > 280 ? '（链接里带了照片，所以比较长 · 直接扫码就行）' : url;
   box.classList.add('on');
   box.setAttribute('aria-hidden', 'false');
@@ -6455,6 +6471,27 @@ function bindUI(){
   };
   $('#pApply').addEventListener('click', doApply);
   $('#qrClose').addEventListener('click', () => { hideQR(); openPersona(); });
+  const qrCopyBtn = $('#qrCopy');
+  if (qrCopyBtn) qrCopyBtn.addEventListener('click', () => {
+    const u = window.__qrUrlFull || '';
+    if (!u) return;
+    const done = () => { qrCopyBtn.textContent = '已复制 · 粘贴给对方就行'; };
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(u).then(done).catch(() => {
+        const ta = document.createElement('textarea');
+        ta.value = u; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); done(); } catch (e) {}
+        ta.remove();
+      });
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = u; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) {}
+      ta.remove();
+    }
+  });
   const fab = $('#addPhotoFab');
   if (fab) fab.addEventListener('click', () => { unlockAudio(); $('#fileInput').click(); });
   // 选照片：压到二维码装得下为止
