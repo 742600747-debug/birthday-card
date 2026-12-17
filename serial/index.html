@@ -1255,8 +1255,8 @@ body.is-locked #hintBar{ opacity:0; }
       <p class="pn-photoTip" id="pPhotoNote">选好就压成小图写进二维码，对方扫开就能看到这张脸；想更清楚，可以让 TA 扫码后再点右下角「＋ 照片」补一张原图。</p>
 
       <details class="pn-hd" id="pHdBox">
-        <summary>想保持原图清晰度？点这里（推荐）</summary>
-        <p class="pn-hdP">原图塞不进二维码，硬塞就只有 80 像素、码还密得吓人。把原图放到你自己的 GitHub 仓库里，二维码里只留一个短地址，扫出来就是原图画质，码也变得干净好扫。</p>
+        <summary>照片怎么变高清的？（点开看说明）</summary>
+        <p class="pn-hdP">选好照片后，页面会自动把原图传一份到公开图床，二维码里只放一个短地址：卡片上仍是一张小拍立得，点开就是原图铺满屏。图床免费档约 30 天后清掉，想长期保底再填下面的令牌传到你自己仓库。</p>
         <input id="pHdUrl" class="pn-hdIn" type="text" autocomplete="off" spellcheck="false" placeholder="或直接粘一个图片链接（http 开头，粘贴即生效）">
         <input id="pGhTok" class="pn-hdIn" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴一次 GitHub 令牌（只存在你这台电脑）">
         <p class="pn-hdP">没有令牌？打开 github.com/settings/personal-access-tokens/new ，权限只勾这一个仓库的 Contents: Read and write，生成后粘到上面。</p>
@@ -3937,6 +3937,14 @@ function applyPersona(rawName, rawAge){
     im.crossOrigin = 'anonymous';
     im.__src = PHOTO_DATA;
     im.onload = () => { INSIDE_PHOTO = im; refreshInside(); };
+    im.onerror = () => {
+      if (PHOTO_FALLBACK && im.__src !== PHOTO_FALLBACK){
+        const im2 = new Image();
+        im2.__src = PHOTO_FALLBACK;
+        im2.onload = () => { INSIDE_PHOTO = im2; refreshInside(); };
+        im2.src = PHOTO_FALLBACK;
+      }
+    };
     im.src = PHOTO_DATA;
   }
 
@@ -5125,6 +5133,9 @@ function buildHeart(animate){
       const img = document.createElement('img');
       img.src = photo.src;
       img.alt = '回忆 ' + (i + 1);
+      img.addEventListener('error', () => {
+        if (PHOTO_FALLBACK && img.src !== PHOTO_FALLBACK) img.src = PHOTO_FALLBACK;
+      });
       inner.appendChild(img);
       inner.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -5185,6 +5196,8 @@ let WISH = '';               // 自己写的那句话（可空）
 let PHOTO_DATA = '';         // 压过的小照片 dataURL（可空）
 let INSIDE_PHOTO = null;     // 内页右上角要画的那张（Image）
 let PHOTO_URL = '';          // 高清原图地址（有它就不往链接里塞 base64，二维码才简单）
+let PHOTO_INLINE = '';       // 码内小图（装进二维码的 80px 兜底）
+let PHOTO_FALLBACK = '';     // 原图加载失败时退回的这张小图
 
 /* 链接里带来的祝福语和照片，等上面两个变量就位再填（顺序很重要，别提前写） */
 if (URL_WISH_RAW){ try { WISH = b64d(URL_WISH_RAW); } catch (e) { WISH = ''; } }
@@ -5196,6 +5209,7 @@ if (URL_PHOTO_RAW){
 }
 if (URL_PHOTO_URL_RAW){
   PHOTO_URL = URL_PHOTO_URL_RAW;
+  PHOTO_FALLBACK = (PHOTO_DATA && PHOTO_DATA.indexOf('data:') === 0) ? PHOTO_DATA : '';
   PHOTO_DATA = PHOTO_URL;          // 直接拿这张原图去画，画质就是原图
 }
 if (PHOTO_DATA){
@@ -5399,12 +5413,12 @@ function qrLink(nonce, name, age, wish){
   if (name) u += '&n=' + encodeURIComponent(name);
   if (age) u += '&a=' + encodeURIComponent(age);
   if (wish) u += '&w=' + b64e(wish);
-  if (PHOTO_URL){
-    u += '&ph=' + String(PHOTO_URL).replace(/&/g, '%26');   // 短链接：二维码干净好扫
-  } else {
-    const phB64 = PHOTO_DATA ? toUrlB64(String(PHOTO_DATA).split(',')[1] || '') : '';
+  const inlineSrc = PHOTO_INLINE || (String(PHOTO_DATA).indexOf('data:') === 0 ? String(PHOTO_DATA) : '');
+  if (inlineSrc && !PHOTO_URL){
+    const phB64 = toUrlB64(String(inlineSrc).split(',')[1] || '');
     if (phB64) u += '&p=' + phB64 + '&pf=' + (PHOTO_FMT || 'j');
   }
+  if (PHOTO_URL) u += '&ph=' + String(PHOTO_URL).replace(/&/g, '%26');   // 短地址：二维码干净好扫
   return u;
 }
 
@@ -5644,6 +5658,9 @@ function openLightbox(index){
     const small = (img.naturalWidth || 0) < 300;
     $('#lbCap').textContent = '回忆 ' + (index + 1) + ' / ' + state.photos.length
       + (small ? ' · 码内缩略图，想更清晰要用原图链接' : '');
+  };
+  img.onerror = () => {
+    if (PHOTO_FALLBACK && img.src !== PHOTO_FALLBACK){ img.src = PHOTO_FALLBACK; }
   };
   img.src = state.photos[index].src;
   if (img.complete && img.naturalWidth) img.onload();
@@ -6622,6 +6639,7 @@ function bindUI(){
       tip.textContent = '正在压缩…';
       fitPhoto(f, (data) => {
         PHOTO_DATA = data || '';
+        if (data) PHOTO_INLINE = data;
         if (PHOTO_DATA){
           prev.src = PHOTO_DATA; prev.hidden = false;
           tip.textContent = '已选好，点一下可换一张';
@@ -6631,11 +6649,15 @@ function bindUI(){
           toast('照片太大 · 扫码后用手机相册补一张更清楚');
         }
       });
+      try {
+        if (typeof hdDo === 'function') hdDo(f);
+      } catch (e) {}
     });
   }
   /* ——— 高清原图：传到自己的 GitHub 仓库，链接里只放一个短地址 ——— */
   const GH_REPO = '742600747-debug/birthday-card';
   const hdTok = $('#pGhTok'), hdFile = $('#pHdFile'), hdMsg = $('#pHdMsg'), hdPick = $('#pHdPick');
+  let hdDo = null;
   try { const t0 = localStorage.getItem('gh_tok_v1'); if (t0 && hdTok) hdTok.value = t0; } catch (e) {}
   if (hdTok) hdTok.addEventListener('change', () => { try { localStorage.setItem('gh_tok_v1', hdTok.value.trim()); } catch (e) {} });
   const hdUrl = $('#pHdUrl');
@@ -6656,38 +6678,64 @@ function bindUI(){
     try { localStorage.setItem('gh_tok_v1', tok); } catch (e) {}
     if (hdFile) hdFile.click();
   });
+  hdDo = (f) => {
+    if (!f) return;
+    if (hdMsg) hdMsg.textContent = '正在处理原图…';
+    hdPrepare(f, (b64, w, h) => {
+      if (!b64){ if (hdMsg) hdMsg.textContent = '这张图读不出来，换一张试试'; return; }
+      const kb = Math.round(b64.length * 3 / 4 / 1024);
+      if (hdMsg) hdMsg.textContent = '正在上传原图 · ' + w + '×' + h + ' · 约 ' + kb + ' KB…';
+      const tok = (hdTok && hdTok.value || '').trim();
+      const bin = atob(b64);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const blob = new Blob([u8], { type: 'image/jpeg' });
+
+      const ghUp = () => {
+        const name = 'photos/p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + '.jpg';
+        return fetch('https://api.github.com/repos/' + GH_REPO + '/contents/serial/' + name, {
+          method: 'PUT',
+          headers: {
+            'Authorization': 'Bearer ' + tok,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ message: 'card photo ' + name, content: b64, branch: 'main' })
+        }).then(r => (r.ok ? r.json() : r.text().then(t => { throw new Error(t.slice(0, 120)); })))
+          .then(j => {
+            const url = (j && j.content && j.content.download_url) || '';
+            if (!url) throw new Error('没拿到图片地址');
+            return url;
+          });
+      };
+      const freeUp = () => {
+        const fd = new FormData();
+        fd.append('file', blob, 'card.jpg');
+        return fetch('https://api.pixelvault.dev/v1/images', { method: 'POST', body: fd })
+          .then(r => (r.ok ? r.json() : r.text().then(t => { throw new Error(t.slice(0, 120)); })))
+          .then(j => {
+            const url = (j && j.data && j.data.url) || '';
+            if (!url) throw new Error('图床没回地址');
+            return url;
+          });
+      };
+      const done = (url) => {
+        PHOTO_URL = url;
+        const pv = $('#pPhotoPrev');
+        if (pv){ pv.src = url; pv.hidden = false; }
+        if ($('#pPhotoTip')) $('#pPhotoTip').textContent = '原图已上传 · 点开就是原画质';
+        if (hdMsg) hdMsg.textContent = '好啦：二维码里只放这个短地址，点开就是原图。';
+        toast('高清原图已上传');
+      };
+
+      (tok ? ghUp().catch(() => freeUp()) : freeUp())
+        .then(done)
+        .catch(e => { if (hdMsg) hdMsg.textContent = '这次没传上去：' + (e.message || e) + '（稍后再点一次「选一张照片」即可）'; });
+    });
+  };
   if (hdFile) hdFile.addEventListener('change', () => {
     const f = hdFile.files && hdFile.files[0];
-    if (!f) return;
-    hdMsg.textContent = '正在处理原图…';
-    hdPrepare(f, (b64, w, h) => {
-      if (!b64){ hdMsg.textContent = '这张图读不出来，换一张试试'; return; }
-      const tok = (hdTok && hdTok.value || '').trim();
-      const kb = Math.round(b64.length * 3 / 4 / 1024);
-      hdMsg.textContent = '正在上传 · ' + w + '×' + h + ' · 约 ' + kb + ' KB…';
-      const name = 'photos/p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + '.jpg';
-      fetch('https://api.github.com/repos/' + GH_REPO + '/contents/serial/' + name, {
-        method: 'PUT',
-        headers: {
-          'Authorization': 'Bearer ' + tok,
-          'Accept': 'application/vnd.github+json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ message: 'card photo ' + name, content: b64, branch: 'main' })
-      }).then(r => (r.ok ? r.json() : r.text().then(t => { throw new Error(t.slice(0, 140)); })))
-        .then(j => {
-          const url = (j && j.content && j.content.download_url) || '';
-          if (!url) throw new Error('没拿到图片地址');
-          PHOTO_URL = url;
-          PHOTO_DATA = URL.createObjectURL(f);       // 本机预览仍用原图
-          const pv = $('#pPhotoPrev');
-          if (pv){ pv.src = PHOTO_DATA; pv.hidden = false; }
-          $('#pPhotoTip').textContent = '原图已上传 · 扫码即原画质';
-          hdMsg.textContent = '好啦：二维码里只放一个短地址，扫开就是这张原图。';
-          toast('高清原图已上传');
-        })
-        .catch(e => { hdMsg.textContent = '上传失败：' + (e.message || e) + '（令牌要对这个仓库有 Contents: Read and write）'; });
-    });
+    if (f) hdDo(f);
   });
 
   ['#pSerial', '#pName', '#pAge', '#pCode'].forEach(sel => {
