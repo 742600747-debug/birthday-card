@@ -5893,6 +5893,10 @@ function loadHandsLib(){
   return handsLibPromise;
 }
 
+let handCv = null, handCtx2 = null, handBase = 0;
+let handTickTimer = null, handCost = 0;
+const HAND_W = 96, HAND_H = 72;
+
 async function startCamera(){
   if (state.camOn) return;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
@@ -5900,27 +5904,9 @@ async function startCamera(){
     return;
   }
   setCamLabel('loading');
-  setTimeout(function(){
-    if (typeof handState !== 'undefined' && handState.ready) return;
-    const el = document.getElementById('pipLabel');
-    if (el) el.textContent = '手势没起来 · 点右上角 × 关掉';
-    if (typeof setCamLabel === 'function') setCamLabel('error');
-  }, 35000);
-  let __mpSec = 0;
-  clearInterval(window.__mpTick);
-  window.__mpPct = -1;
-  window.__mpTick = setInterval(function(){
-    __mpSec++;
-    const el = document.getElementById('pipLabel');
-    if (!el) return;
-    const pc = window.__mpPct;
-    el.textContent = (pc >= 0)
-      ? ('模型 ' + pc + '% · 已等 ' + __mpSec + 's')
-      : (__mpSec <= 4 ? '请允许使用摄像头' : ('准备中 ' + __mpSec + 's…'));
-  }, 1000);
   try{
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } },
       audio: false
     });
     video.srcObject = stream;
@@ -5928,138 +5914,115 @@ async function startCamera(){
     state.camOn = true;
     unlockAudio();
     $('#pip').classList.add('show');
-
-    if (typeof Hands === 'undefined'){
-      setCamLabel('loading');
-      try { await loadHandsLib(); } catch (e) {}
-      if (typeof Hands === 'undefined'){
-        setCamLabel('error');
-        toast('手势模型加载失败 · 先点贺卡打开吧');
-        return;
-      }
+    if (!handCv){
+      handCv = document.createElement('canvas');
+      handCv.width = HAND_W; handCv.height = HAND_H;
+      handCtx2 = handCv.getContext('2d', { willReadFrequently: true });
     }
-
-    try { await window.__probeMpBase(); } catch (e0) {}
-    let mpReady = false;
-    for (let bi = 0; bi < MP_BASES.length && !mpReady; bi++){
-      try {
-        await Promise.race([
-          window.__prefetchMp(MP_BASES[bi], function (p) {
-            window.__mpPct = p;
-            const el = document.getElementById('pipLabel');
-            if (el) el.textContent = p >= 100 ? '模型就绪 · 正在启动识别' : ('模型 ' + p + '%');
-          }).then(function(){ mpReady = true; window.__MP_BASE = MP_BASES[bi]; }),
-          new Promise(function (_, rej) { setTimeout(function(){ rej(new Error('slow')); }, 8000); })
-        ]);
-      } catch (e2) {}
-    }
-    handsModel = new Hands({
-      locateFile: (file) => (window.__MP_BASE || MP_BASES[0]) + file
-    });
-    handsModel.setOptions({
-      maxNumHands: 1,
-      modelComplexity: 0,
-      minDetectionConfidence: 0.55,
-      minTrackingConfidence: 0.5,
-      selfieMode: true
-    });
-    handsModel.onResults(onHands);
-    try {
-      await Promise.race([
-        handsModel.initialize(),
-        new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('初始化超时')); }, 25000); })
-      ]);
-    } catch (e1) {
-      setCamLabel('error');
-      toast('手势模型没加载成功 · 检查网络后刷新重试');
-      return;
-    }
-    handState.ready = true;
-    clearInterval(window.__mpTick);
+    handBase = 0;
+    handState.ready = true;          // 本地像素识别，一开就能用：不下载模型、不卡主线程
     setCamLabel('live');
-    pumpHands();
-    toast('手掌对着镜头张开就能开卡 · 握拳合上 · 手离镜头一臂远');
+    startHandLoop();
+    toast('手掌对着镜头张开就能开卡 · 握拳合上');
   } catch (err){
     setCamLabel('error');
-    toast('摄像头不可用 · 可以点贺卡或用按钮');
+    toast('摄像头不可用 · 可以点贺卡试试');
   }
 }
 
-let mpSendFail = 0;
-let mpCost = 0;
-let handWorkCanvas = null, handWorkCtx = null;
-async function pumpHands(){
-  if (!handState.ready) return;
-  const gap = Math.max(90, Math.min(500, mpCost * 2.5));
-  if (!document.hidden && video.readyState >= 2 && !sendBusy && performance.now() - lastSend > gap){
-    sendBusy = true;
-    lastSend = performance.now();
-    try{
-      if (!handWorkCanvas){
-        handWorkCanvas = document.createElement('canvas');
-        handWorkCanvas.width = 256; handWorkCanvas.height = 192;
-        handWorkCtx = handWorkCanvas.getContext('2d');
-      }
-      if (video.videoWidth > 0){
-        const ar = video.videoHeight / video.videoWidth;
-        handWorkCanvas.height = Math.max(1, Math.round(256 * ar));
-        handWorkCtx.drawImage(video, 0, 0, handWorkCanvas.width, handWorkCanvas.height);
-      }
-      const _t0 = performance.now();
-      await handsModel.send({ image: handWorkCanvas });
-      const _cost = performance.now() - _t0;
-      mpCost = mpCost ? (mpCost * 0.7 + _cost * 0.3) : _cost;
-      mpSendFail = 0;
-    }
-    catch(e){
-      if (++mpSendFail === 20){
-        setCamLabel('error');
-        if (typeof toast === 'function') toast('手势识别中断 · 刷新页面后再点「手势」');
-      }
-    }
-    sendBusy = false;
-  }
-  requestAnimationFrame(pumpHands);
-}
-
-function onHands(results){
-  const lm = results.multiHandLandmarks && results.multiHandLandmarks[0];
-  drawSkeleton(lm);
-  if (!lm){ handState.frames = 0; setGesture('none', false); return; }
-
-  const wrist = lm[0];
-  const palm = Math.max(Math.hypot(lm[9].x - wrist.x, lm[9].y - wrist.y), 1e-4);
-  const angle = (a, b, c) => {
-    const v1x = b.x - a.x, v1y = b.y - a.y;
-    const v2x = c.x - b.x, v2y = c.y - b.y;
-    const den = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) + 1e-6;
-    return Math.acos(Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / den)));
+function startHandLoop(){
+  if (handTickTimer) clearTimeout(handTickTimer);
+  const loop = function(){
+    if (!state.camOn){ handTickTimer = null; return; }
+    const t0 = performance.now();
+    try { handStep(); } catch (e) {}
+    handCost = performance.now() - t0;
+    handTickTimer = setTimeout(loop, Math.max(90, handCost * 3 + 60));
   };
-  const curls = [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]].map(p => angle(lm[p[0]], lm[p[1]], lm[p[2]]));
-  const curl = (curls[0] + curls[1] + curls[2] + curls[3]) / 4;
-  const tips = [8, 12, 16, 20].map(i => Math.hypot(lm[i].x - wrist.x, lm[i].y - wrist.y) / palm);
-  const spread = (tips[0] + tips[1] + tips[2] + tips[3]) / 4;
+  handTickTimer = setTimeout(loop, 180);
+}
 
-  // 第二路判据：指尖到腕 / 近节指骨到腕，伸直 >1.18，弯曲时接近 1
-  let ext = 0;
-  const raPairs = [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]];
-  for (let i = 0; i < 4; i++) {
-    const p = raPairs[i];
-    const a = Math.hypot(lm[p[1]].x - wrist.x, lm[p[1]].y - wrist.y) + 1e-6;
-    const b = Math.hypot(lm[p[2]].x - wrist.x, lm[p[2]].y - wrist.y);
-    if (b / a > 1.18) ext++;
+function handStep(){
+  if (!video.videoWidth || video.readyState < 2) return;
+  handCtx2.drawImage(video, 0, 0, HAND_W, HAND_H);
+  const d = handCtx2.getImageData(0, 0, HAND_W, HAND_H).data;
+  const N = HAND_W * HAND_H;
+  const mask = new Uint8Array(N);
+  for (let i = 0, p = 0; i < N; i++, p += 4){
+    const r = d[p], g = d[p+1], b = d[p+2];
+    const Y = 0.299*r + 0.587*g + 0.114*b;
+    const Cb = 128 - 0.168736*r - 0.331264*g + 0.5*b;
+    const Cr = 128 + 0.5*r - 0.418688*g - 0.081312*b;
+    if (Y > 35 && Y < 245 && Cb >= 77 && Cb <= 133 && Cr >= 132 && Cr <= 178) mask[i] = 1;
   }
 
+  const seen = new Uint8Array(N);
+  const stack = new Int32Array(N);
+  const comp = new Uint8Array(N);
+  const list = [];
+  let bn = 0;
+  for (let i = 0; i < N; i++){
+    if (!mask[i] || seen[i]) continue;
+    let sp = 0; stack[sp++] = i; seen[i] = 1; list.length = 0;
+    while (sp > 0){
+      const q = stack[--sp]; list.push(q);
+      const x = q % HAND_W, y = (q - x) / HAND_W;
+      if (x > 0 && mask[q-1] && !seen[q-1]){ seen[q-1] = 1; stack[sp++] = q-1; }
+      if (x < HAND_W-1 && mask[q+1] && !seen[q+1]){ seen[q+1] = 1; stack[sp++] = q+1; }
+      if (y > 0 && mask[q-HAND_W] && !seen[q-HAND_W]){ seen[q-HAND_W] = 1; stack[sp++] = q-HAND_W; }
+      if (y < HAND_H-1 && mask[q+HAND_W] && !seen[q+HAND_W]){ seen[q+HAND_W] = 1; stack[sp++] = q+HAND_W; }
+    }
+    if (list.length > bn){
+      bn = list.length;
+      comp.fill(0);
+      for (let k = 0; k < list.length; k++) comp[list[k]] = 1;
+    }
+  }
+
+  if (bn < 120){ handBase = handBase ? handBase * 0.97 : 0; setGesture('none', false); paintHand(null); return; }
+
+  let x0 = HAND_W, y0 = HAND_H, x1 = -1, y1 = -1;
+  for (let i = 0; i < N; i++){
+    if (!comp[i]) continue;
+    const x = i % HAND_W, y = (i - x) / HAND_W;
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  const fill = bn / (bw * bh);
+
+  if (!handBase) handBase = bn;
+  const k = bn / handBase;
+
+  // 只看“相对变化”：手在镜头前张开=面积涨，握拳=面积掉；不依赖绝对大小，不用肤色以外的假设
   let g = 'none';
-  if (ext >= 4 || (ext >= 3 && curl < 0.95 && spread > 1.9)) g = 'open';
-  else if (ext <= 1 || (curl > 1.10 && spread < 1.80)) g = 'fist';
+  if (k > 1.28) g = 'open';
+  else if (k < 0.74) g = 'fist';
+
+  // 触发后基线直接挪到当前，等下一次反向动作；没判出动作时慢慢跟，适应你换位置
+  if (g === 'none') handBase += (bn - handBase) * 0.05;
+  else handBase = bn;
+  if (handBase < 150) handBase = bn;
 
   setGesture(g, true);
-  try {
-    const pl = document.getElementById('pipLabel');
-    if (pl) pl.textContent = (g === 'open' ? '掌心 开' : g === 'fist' ? '拳头 合' : '识别中')
-      + ' · 伸' + ext + ' 弯' + curl.toFixed(2) + ' 张' + spread.toFixed(2);
-  } catch (e) {}
+  const pl = document.getElementById('pipLabel');
+  if (pl) pl.textContent = (g === 'open' ? '掌心 开' : g === 'fist' ? '拳头 合' : '把手放进画面')
+    + ' · 面积' + bn + ' 填充' + fill.toFixed(2);
+  paintHand(comp);
+}
+
+function paintHand(comp){
+  if (!camCtx) return;
+  const w = 160, h = 120;
+  camCtx.clearRect(0, 0, w, h);
+  if (!comp) return;
+  camCtx.fillStyle = 'rgba(255,206,140,.85)';
+  const sx = w / HAND_W, sy = h / HAND_H;
+  for (let i = 0; i < HAND_W * HAND_H; i++){
+    if (!comp[i]) continue;
+    const x = i % HAND_W, y = (i - x) / HAND_W;
+    camCtx.fillRect(x * sx, y * sy, sx, sy);
+  }
 }
 
 function updateCamDot(){
@@ -6714,7 +6677,7 @@ try {
       window.__prefetchMp(window.__MP_BASE || MP_BASES[0], function(){}).catch(function(){});
     }catch(e){}
   }
-  setTimeout(warmMp, 5000);
+  /* 纯本地识别，不再预热模型 */
 })();
 
 /* 预览面板的 × ：停流 + 收起，随时能退出摄像头 */
