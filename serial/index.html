@@ -829,7 +829,7 @@ body.is-locked #hintBar{ opacity:0; }
   border-radius:0; background:#fff; max-width:100%;
   image-rendering:pixelated; -ms-interpolation-mode:nearest-neighbor;
 }
-.qr-card.wide{ width:min(96vw,512px); padding:24px 12px 16px; }
+.qr-card.wide{ width:min(98vw,600px); padding:24px 12px 16px; }
 .qr-note{ margin:16px 0 0; font-size:11px; line-height:1.9; color:rgba(233,228,214,.6); }
 .qr-url{ margin:8px 0 0; font-size:9px; line-height:1.6; color:rgba(233,228,214,.38); word-break:break-all; }
 .qr-copy{
@@ -4316,7 +4316,7 @@ function buildCoverTexture(){
 
   // 扫码带过来的那张照片：右上角一枚圆照片
   if (INSIDE_PHOTO && INSIDE_PHOTO.complete && INSIDE_PHOTO.naturalWidth){
-    const S = 210, cx = W - 108 - S / 2 - 8, cy = 236;
+    const S = 176, cx = W - 108 - S / 2 - 8, cy = 236;
     x.save();
     x.beginPath(); x.arc(cx, cy, S / 2, 0, Math.PI * 2); x.closePath();
     x.fillStyle = '#fffdf6'; x.fill();
@@ -4427,7 +4427,7 @@ function buildInsideTexture(){
 
   // 扫码带过来的那张照片：右上角一枚圆照片
   if (INSIDE_PHOTO && INSIDE_PHOTO.complete && INSIDE_PHOTO.naturalWidth){
-    const S = 210, cx = W - 108 - S / 2 - 8, cy = 236;
+    const S = 176, cx = W - 108 - S / 2 - 8, cy = 236;
     x.save();
     x.beginPath(); x.arc(cx, cy, S / 2, 0, Math.PI * 2); x.closePath();
     x.fillStyle = '#fffdf6'; x.fill();
@@ -4510,7 +4510,7 @@ function buildInnerCoverTexture(){
 
   // 扫码带过来的那张照片：右上角一枚圆照片
   if (INSIDE_PHOTO && INSIDE_PHOTO.complete && INSIDE_PHOTO.naturalWidth){
-    const S = 210, cx = W - 108 - S / 2 - 8, cy = 236;
+    const S = 176, cx = W - 108 - S / 2 - 8, cy = 236;
     x.save();
     x.beginPath(); x.arc(cx, cy, S / 2, 0, Math.PI * 2); x.closePath();
     x.fillStyle = '#fffdf6'; x.fill();
@@ -5145,7 +5145,12 @@ let INSIDE_PHOTO = null;     // 内页右上角要画的那张（Image）
 
 /* 链接里带来的祝福语和照片，等上面两个变量就位再填（顺序很重要，别提前写） */
 if (URL_WISH_RAW){ try { WISH = b64d(URL_WISH_RAW); } catch (e) { WISH = ''; } }
-if (URL_PHOTO_RAW){ try { PHOTO_DATA = 'data:image/jpeg;base64,' + fromUrlB64(URL_PHOTO_RAW); } catch (e) { PHOTO_DATA = ''; } }
+if (URL_PHOTO_RAW){
+  try {
+    const mime = (new URLSearchParams(location.search).get('pf') === 'w') ? 'webp' : 'jpeg';
+    PHOTO_DATA = 'data:image/' + mime + ';base64,' + fromUrlB64(URL_PHOTO_RAW);
+  } catch (e) { PHOTO_DATA = ''; }
+}
 
 /* UTF-8 ↔ base64url：中文塞进链接不炸 */
 function b64e(str){
@@ -5214,6 +5219,7 @@ function stripJpegMeta(b64){
 }
 
 /* 选的照片 → 居中裁方 → 压成 size×size 的 JPEG（顺手剥掉 ICC） */
+let PHOTO_FMT = 'j';          // 照片塞进链接时用的格式：j = jpeg，w = webp
 function shrinkPhoto(file, size, q, cb){
   const fr = new FileReader();
   fr.onload = () => {
@@ -5222,10 +5228,20 @@ function shrinkPhoto(file, size, q, cb){
       try {
         const c = makeCanvas(size, size);
         const x = c.getContext('2d');
+        x.imageSmoothingEnabled = true;
+        x.imageSmoothingQuality = 'high';
         const s = Math.min(im.width, im.height);
         x.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, size, size);
-        const d = c.toDataURL('image/jpeg', q || 0.5);
-        cb('data:image/jpeg;base64,' + stripJpegMeta(d.split(',')[1] || ''));
+        const qq = q || 0.5;
+        const jpg = 'data:image/jpeg;base64,' + stripJpegMeta(c.toDataURL('image/jpeg', qq).split(',')[1] || '');
+        let web = '';
+        try {
+          const wd = c.toDataURL('image/webp', qq);
+          if (wd && wd.indexOf('data:image/webp') === 0) web = wd;
+        } catch (e) {}
+        // WebP 一般小 25%~35%，同样字节数能多留一倍像素
+        if (web && web.length < jpg.length){ PHOTO_FMT = 'w'; cb(web); }
+        else { PHOTO_FMT = 'j'; cb(jpg); }
       } catch (e) { cb(''); }
     };
     im.onerror = () => cb('');
@@ -5237,10 +5253,11 @@ function shrinkPhoto(file, size, q, cb){
 
 /* 从大到小试，装进二维码为止 */
 function fitPhoto(file, finish){
-  // 照片要塞进二维码里：base64 段压到 1080 字以内（比原来宽松一倍），先试清楚的尺寸再往下降
-  const steps = [[208, 0.62], [190, 0.6], [172, 0.58], [156, 0.56], [144, 0.54], [132, 0.52],
-                 [120, 0.5], [112, 0.5], [104, 0.48], [96, 0.48], [88, 0.46], [80, 0.46],
-                 [72, 0.46], [64, 0.46], [56, 0.5], [48, 0.55], [40, 0.6], [32, 0.7]];
+  // 照片要塞进二维码里：base64 段压到 1080 字以内（再长码就密到扫不出来了）
+  // 走 WebP 之后，同样的字节数能比 JPEG 多留三分之一像素
+  const steps = [[144, 0.46], [136, 0.46], [128, 0.44], [120, 0.44], [112, 0.44], [104, 0.42],
+                 [96, 0.42], [88, 0.42], [80, 0.42], [72, 0.44], [64, 0.46], [56, 0.5],
+                 [48, 0.55], [40, 0.6], [32, 0.7]];
   let i = 0;
   let best = '';
   const step = () => {
@@ -5307,7 +5324,7 @@ function qrLink(nonce, name, age, wish){
   if (age) u += '&a=' + encodeURIComponent(age);
   if (wish) u += '&w=' + b64e(wish);
   const phB64 = PHOTO_DATA ? toUrlB64(String(PHOTO_DATA).split(',')[1] || '') : '';
-  if (phB64) u += '&p=' + phB64;
+  if (phB64) u += '&p=' + phB64 + '&pf=' + (PHOTO_FMT || 'j');
   return u;
 }
 
@@ -5318,7 +5335,7 @@ function showQR(url){
   const card0 = box.querySelector('.qr-card');
   if (card0) card0.classList.toggle('wide', url.length > 420);
   const wideNow = url.length > 420;
-  const cardW0 = Math.min(window.innerWidth * (wideNow ? 0.96 : 0.86), wideNow ? 512 : 330);
+  const cardW0 = Math.min(window.innerWidth * (wideNow ? 0.98 : 0.86), wideNow ? 600 : 330);
   const room0 = Math.max(200, Math.round(cardW0) - 26);   // 弹层这会儿还没显示，量不到宽度，按样式算
   const data = makeQR(url, room0);
   if (data){
@@ -5349,7 +5366,7 @@ function makeQR(text, targetPx){
     q.addData(text);
     q.make();
     const n = q.getModuleCount();
-    const room = Math.max(180, Math.min(520, Math.round(targetPx || 320)));
+    const room = Math.max(180, Math.min(560, Math.round(targetPx || 320)));
     const cell = Math.max(2, Math.min(8, Math.floor(room / (n + 8))));
     const pad = cell * 4;                      // 4 格静区，扫码才认
     const side = n * cell + pad * 2;
