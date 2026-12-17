@@ -825,9 +825,11 @@ body.is-locked #hintBar{ opacity:0; }
 .qr-kicker{ margin:0 0 6px; font-size:10px; letter-spacing:.3em; color:rgba(226,197,132,.72); }
 .qr-title{ margin:0 0 18px; font-size:17px; letter-spacing:.1em; color:#f6e7c2; font-weight:500; }
 #qrImg{
-  width:196px; height:196px; display:block; margin:0 auto; padding:9px;
-  border-radius:12px; background:#fff;
+  width:196px; height:196px; display:block; margin:0 auto; padding:8px;
+  border-radius:0; background:#fff; max-width:100%;
+  image-rendering:pixelated; -ms-interpolation-mode:nearest-neighbor;
 }
+.qr-card.wide{ width:min(96vw,432px); padding:24px 12px 16px; }
 .qr-note{ margin:16px 0 0; font-size:11px; line-height:1.9; color:rgba(233,228,214,.6); }
 .qr-url{ margin:8px 0 0; font-size:9px; line-height:1.6; color:rgba(233,228,214,.38); word-break:break-all; }
 .qr-fallback{ margin:14px 0 0; font-size:11px; color:rgba(240,180,160,.85); }
@@ -1216,7 +1218,7 @@ body.is-locked #hintBar{ opacity:0; }
         <span id="pPhotoTip">点这里从相册或电脑里选一张</span>
         <input type="file" id="pPhoto" accept="image/*" hidden>
       </label>
-      <p class="pn-photoTip" id="pPhotoNote">照片只留在这台设备的这份卡上；二维码装不下照片，对方扫码后点右下角「＋ 照片」从相册补一张。</p>
+      <p class="pn-photoTip" id="pPhotoNote">选好就压成小图写进二维码，对方扫开就能看到这张脸；想更清楚，可以让 TA 扫码后再点右下角「＋ 照片」补一张原图。</p>
     </div>
 
     <!-- 口令：序列号发给管理员，管理员审批后回一串口令，填进来才能打开贺卡 -->
@@ -3845,6 +3847,8 @@ const SHARE_BASE = (/^https?:$/.test(location.protocol)
 /* 链接参数：?n=小花&a=24 —— 扫码进来的那一份直接就是她 */
 let URL_NONCE = '';                // 链接 ?k= 里带的随机码（口令就靠它校验）
 let PERSONA_FROM_URL = false;      // 带名字的链接进来 = 名字年龄已定，只差口令
+var URL_WISH_RAW = '';             // 链接里的祝福语原文（WISH 还没声明，先用 var 存着）
+var URL_PHOTO_RAW = '';            // 链接里的照片 base64（PHOTO_DATA 同理）
 (function personalizeFromUrl(){
   const p = new URLSearchParams(location.search);
   const rawName = (p.get('n') || p.get('name') || '').trim();
@@ -3860,10 +3864,10 @@ let PERSONA_FROM_URL = false;      // 带名字的链接进来 = 名字年龄已
     const an = parseInt(rawAge, 10);
     if (an > 0 && an < 130) CONFIG.age = an;
   }
-  const rawWish = (p.get('w') || '').trim();
-  if (rawWish){ try { WISH = b64d(rawWish); } catch (e) { WISH = ''; } }
-  const rawPhoto = (p.get('p') || '').trim();
-  if (rawPhoto){ try { PHOTO_DATA = 'data:image/jpeg;base64,' + fromUrlB64(rawPhoto); } catch (e) { PHOTO_DATA = ''; } }
+  // WISH / PHOTO_DATA 是后面才用 let 声明的，这里直接赋值会 TDZ 报错把整页脚本打死，
+  // 所以先存进上面那两个 var，等声明完成后再填
+  URL_WISH_RAW = (p.get('w') || '').trim();
+  URL_PHOTO_RAW = (p.get('p') || '').trim();
   if (rawNonce) URL_NONCE = rawNonce;
 })();
 
@@ -5126,6 +5130,10 @@ let WISH = '';               // 自己写的那句话（可空）
 let PHOTO_DATA = '';         // 压过的小照片 dataURL（可空）
 let INSIDE_PHOTO = null;     // 内页右上角要画的那张（Image）
 
+/* 链接里带来的祝福语和照片，等上面两个变量就位再填（顺序很重要，别提前写） */
+if (URL_WISH_RAW){ try { WISH = b64d(URL_WISH_RAW); } catch (e) { WISH = ''; } }
+if (URL_PHOTO_RAW){ try { PHOTO_DATA = 'data:image/jpeg;base64,' + fromUrlB64(URL_PHOTO_RAW); } catch (e) { PHOTO_DATA = ''; } }
+
 /* UTF-8 ↔ base64url：中文塞进链接不炸 */
 function b64e(str){
   const bytes = new TextEncoder().encode(String(str || ''));
@@ -5164,8 +5172,36 @@ function wrapWish(text){
   return lines;
 }
 
-/* 选的照片 → 居中裁方 → 压成 size×size 的 JPEG */
-function shrinkPhoto(file, size, cb){
+/* 画布导出的 JPEG 会带一段 ICC 色彩描述（约 600 字节），链接里塞不下，直接切掉 */
+function stripJpegMeta(b64){
+  try {
+    const bin = atob(b64);
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    if (u[0] !== 255 || u[1] !== 216) return b64;
+    const outB = [255, 216];
+    let i = 2;
+    while (i < u.length){
+      if (u[i] !== 255){ outB.push(u[i++]); continue; }
+      const m = u[i + 1];
+      if (m === 216 || m === 1 || (m >= 208 && m <= 215)){ outB.push(u[i], u[i + 1]); i += 2; continue; }
+      if (m === 218){ for (let k = i; k < u.length; k++) outB.push(u[k]); break; }
+      const len = (u[i + 2] << 8) | u[i + 3];
+      const seg = u.subarray(i, i + 2 + len);
+      const isICC = (m === 226 && seg[4] === 73 && seg[5] === 67 && seg[6] === 67);
+      const isExif = (m === 225);
+      if (!isICC && !isExif){ for (let k = 0; k < seg.length; k++) outB.push(seg[k]); }
+      i += 2 + len;
+    }
+    const o = new Uint8Array(outB);
+    let s = '';
+    for (let k = 0; k < o.length; k += 4096) s += String.fromCharCode.apply(null, o.subarray(k, k + 4096));
+    return btoa(s);
+  } catch (e){ return b64; }
+}
+
+/* 选的照片 → 居中裁方 → 压成 size×size 的 JPEG（顺手剥掉 ICC） */
+function shrinkPhoto(file, size, q, cb){
   const fr = new FileReader();
   fr.onload = () => {
     const im = new Image();
@@ -5175,7 +5211,8 @@ function shrinkPhoto(file, size, cb){
         const x = c.getContext('2d');
         const s = Math.min(im.width, im.height);
         x.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, size, size);
-        cb(c.toDataURL('image/jpeg', 0.5));
+        const d = c.toDataURL('image/jpeg', q || 0.5);
+        cb('data:image/jpeg;base64,' + stripJpegMeta(d.split(',')[1] || ''));
       } catch (e) { cb(''); }
     };
     im.onerror = () => cb('');
@@ -5187,13 +5224,20 @@ function shrinkPhoto(file, size, cb){
 
 /* 从大到小试，装进二维码为止 */
 function fitPhoto(file, finish){
-  const sizes = [112, 96, 80, 64, 48];
+  // 照片要塞进二维码里：base64 段压到 560 字以内，码才不至于密到扫不动
+  const steps = [[112, 0.55], [96, 0.5], [88, 0.46], [80, 0.46], [72, 0.46], [64, 0.46], [56, 0.5], [48, 0.55], [40, 0.6], [32, 0.7]];
   let i = 0;
+  let best = '';
   const step = () => {
-    if (i >= sizes.length){ finish(''); return; }
-    shrinkPhoto(file, sizes[i++], (data) => {
-      if (data && data.length < 1250) finish(data);
-      else step();
+    if (i >= steps.length){ finish(best); return; }
+    const sp = steps[i++];
+    shrinkPhoto(file, sp[0], sp[1], (data) => {
+      if (data && data.indexOf('base64,') > 0){
+        const b64 = String(data).split(',')[1] || '';
+        best = data;                            // 越往后越小，留下最小的那张兜底
+        if (b64.length <= 560){ finish(data); return; }
+      }
+      step();
     });
   };
   step();
@@ -5247,6 +5291,8 @@ function qrLink(nonce, name, age, wish){
   if (name) u += '&n=' + encodeURIComponent(name);
   if (age) u += '&a=' + encodeURIComponent(age);
   if (wish) u += '&w=' + b64e(wish);
+  const phB64 = PHOTO_DATA ? toUrlB64(String(PHOTO_DATA).split(',')[1] || '') : '';
+  if (phB64) u += '&p=' + phB64;
   return u;
 }
 
@@ -5254,10 +5300,21 @@ function showQR(url){
   const box = $('#qrBox');
   if (!box) return;
   const img = $('#qrImg');
-  const data = makeQR(url);
-  if (data){ img.src = data; img.hidden = false; $('#qrFallback').hidden = true; }
+  const card0 = box.querySelector('.qr-card');
+  if (card0) card0.classList.toggle('wide', url.length > 420);
+  const wideNow = url.length > 420;
+  const cardW0 = Math.min(window.innerWidth * (wideNow ? 0.96 : 0.86), wideNow ? 432 : 330);
+  const room0 = Math.max(200, Math.round(cardW0) - 26);   // 弹层这会儿还没显示，量不到宽度，按样式算
+  const data = makeQR(url, room0);
+  if (data){
+    img.src = data; img.hidden = false; $('#qrFallback').hidden = true;
+    img.onload = () => {                          // 1:1 显示，浏览器不再缩放，边角是硬的
+      img.style.width = Math.round(img.naturalWidth) + 'px';
+      img.style.height = Math.round(img.naturalHeight) + 'px';
+    };
+  }
   else { img.hidden = true; $('#qrFallback').hidden = false; }
-  $('#qrUrl').textContent = url;
+  $('#qrUrl').textContent = url.length > 280 ? '（链接里带了照片，所以比较长 · 直接扫码就行）' : url;
   box.classList.add('on');
   box.setAttribute('aria-hidden', 'false');
 }
@@ -5269,14 +5326,16 @@ function hideQR(){
 }
 
 /* 用 qrcode-generator 现画一张二维码（返回 dataURL；库没加载成功就返回空） */
-function makeQR(text){
+function makeQR(text, targetPx){
   if (typeof qrcode === 'undefined') return '';
   try {
     const q = qrcode(0, 'M');
     q.addData(text);
     q.make();
     const n = q.getModuleCount();
-    const cell = 8, pad = cell * 4;            // 4 格静区，扫码才认
+    const room = Math.max(180, Math.min(520, Math.round(targetPx || 320)));
+    const cell = Math.max(2, Math.min(8, Math.floor(room / (n + 8))));
+    const pad = cell * 4;                      // 4 格静区，扫码才认
     const side = n * cell + pad * 2;
     const cv = document.createElement('canvas');
     cv.width = side; cv.height = side;
@@ -5662,6 +5721,29 @@ function fadeBgm(to, ms){
     bgmEl.volume = Math.max(0, Math.min(1, from + (to - from) * k));
     if (k >= 1) clearInterval(bgmFadeTimer);
   }, 63);
+}
+
+/* 兜底：不管 loop 认不认、系统有没有把它挂起，只要该响就一直响 */
+if (bgmEl){
+  bgmEl.addEventListener('ended', function(){
+    if (bgmWanted && state.audioOn && state.open){
+      bgmEl.currentTime = 0;
+      const p2 = bgmEl.play();
+      if (p2 && p2.catch) p2.catch(function(){});
+    }
+  });
+  setInterval(function(){
+    if (!bgmEl || !bgmWanted || !state.audioOn || !state.open) return;
+    if (bgmEl.paused){
+      const p3 = bgmEl.play();
+      if (p3 && p3.then){ p3.then(function(){ fadeBgm(BGM_VOL, 900); }).catch(function(){}); }
+      return;
+    }
+    const d = bgmEl.duration;
+    if (isFinite(d) && d > 0 && bgmEl.currentTime > d - 0.45){
+      bgmEl.currentTime = 0;                   // 无缝接回第一句
+    }
+  }, 1200);
 }
 
 /* 需要一次手势才能起播时，提示一句（只说一次） */
