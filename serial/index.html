@@ -159,7 +159,7 @@ button{ font:inherit; color:inherit; }
 
 .pip{
   position:fixed; left:clamp(12px,3vw,26px); bottom:calc(16px + env(safe-area-inset-bottom));
-  z-index:35; width:126px;
+  z-index:35; width:240px; max-width:62vw;
   border-radius:13px; overflow:hidden;
   border:1px solid rgba(232,194,149,.22);
   background:#08060a;
@@ -169,12 +169,13 @@ button{ font:inherit; color:inherit; }
   pointer-events:none;
 }
 .pip.show{ opacity:1; transform:none; pointer-events:auto; }
-.pip video{ width:100%; height:auto; display:block; transform:scaleX(-1); filter:saturate(.55) brightness(.72) contrast(1.05); }
-.pip canvas{ position:absolute; inset:0; width:100%; height:100%; transform:scaleX(-1); }
+.pip video{ width:100%; height:auto; display:block; transform:scaleX(-1); background:#000; }
+.pip canvas{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; transform:scaleX(-1); }
 .pip .lab{
-  position:absolute; left:8px; bottom:5px;
-  font-family:var(--ui); font-size:8px; letter-spacing:.08em; text-transform:uppercase;
-  color:rgba(255,222,180,.78); text-shadow:0 1px 4px #000;
+  position:absolute; left:0; right:0; bottom:0; padding:16px 8px 6px;
+  background:linear-gradient(to top, rgba(6,4,8,.92), rgba(6,4,8,0));
+  font-family:var(--ui); font-size:11px; letter-spacing:.03em;
+  color:rgba(255,226,186,.96); text-shadow:0 1px 4px #000;
 }
 
 /* ==========================================================================
@@ -5774,6 +5775,7 @@ let handsModel = null;
 let sendBusy = false;
 let lastSend = 0;
 const video = $('#cam');
+let camRes = '';
 const camCtx = $('#camCanvas').getContext('2d');
 
 const CONNECTIONS = [
@@ -5893,9 +5895,18 @@ function loadHandsLib(){
   return handsLibPromise;
 }
 
-let handCv = null, handCtx2 = null, handBase = 0;
-let handTickTimer = null, handCost = 0;
-const HAND_W = 96, HAND_H = 72;
+let handCv = null, handCtx2 = null, handTracks = [], handTrackSeq = 0;
+let handTickTimer = null, handCost = 0, handFrameNo = 0;
+const HAND_W = 128, HAND_H = 96;
+window.__DBG = /[?&]dbg=/.test(location.search);
+function handDbg(g, ratio){
+  if (!window.__DBG) return;
+  document.documentElement.dataset.dbg = JSON.stringify({
+    pick: handState.pickId, g: g, ratio: Number((ratio || 0).toFixed(2)),
+    tr: handTracks.map(function(t){ return [t.id, Math.round(t.area), Math.round(t.base),
+      Number((t.score || 0).toFixed(2)), t.miss || 0, Math.round(t.cx), Math.round(t.cy)]; })
+  });
+}
 
 async function startCamera(){
   if (state.camOn) return;
@@ -5905,12 +5916,21 @@ async function startCamera(){
   }
   setCamLabel('loading');
   try{
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } },
-      audio: false
-    });
+    let stream = null;
+    const ladder = [
+      { video: { facingMode: { ideal: 'user' }, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } }, audio: false },
+      { video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false },
+      { video: { facingMode: { ideal: 'user' }, width: { ideal: 960 }, height: { ideal: 720 } }, audio: false },
+      { video: { facingMode: { ideal: 'user' } }, audio: false }
+    ];
+    for (let li = 0; li < ladder.length; li++){
+      try { stream = await navigator.mediaDevices.getUserMedia(ladder[li]); } catch (eL){ stream = null; }
+      if (stream) break;
+    }
+    if (!stream) throw new Error('no stream');
     video.srcObject = stream;
-    await video.play();
+    try { await video.play(); } catch (e2) {}
+    try { camRes = (video.videoWidth || 0) + '×' + (video.videoHeight || 0); } catch (e3) {}
     state.camOn = true;
     unlockAudio();
     $('#pip').classList.add('show');
@@ -5919,11 +5939,10 @@ async function startCamera(){
       handCv.width = HAND_W; handCv.height = HAND_H;
       handCtx2 = handCv.getContext('2d', { willReadFrequently: true });
     }
-    handBase = 0;
-    handState.ready = true;          // 本地像素识别，一开就能用：不下载模型、不卡主线程
+    handTracks = []; handState.pickId = 0; handFrameNo = 0;
+    handState.ready = true;          // 纯本地像素识别：不下载模型、不卡主线程
     setCamLabel('live');
     startHandLoop();
-    toast('手掌对着镜头张开就能开卡 · 握拳合上');
   } catch (err){
     setCamLabel('error');
     toast('摄像头不可用 · 可以点贺卡试试');
@@ -5937,13 +5956,21 @@ function startHandLoop(){
     const t0 = performance.now();
     try { handStep(); } catch (e) {}
     handCost = performance.now() - t0;
-    handTickTimer = setTimeout(loop, Math.max(90, handCost * 3 + 60));
+    handTickTimer = setTimeout(loop, Math.max(110, handCost * 3 + 70));
   };
-  handTickTimer = setTimeout(loop, 180);
+  handTickTimer = setTimeout(loop, 200);
+}
+
+function setPipText(main, sub){
+  const pl = document.getElementById('pipLabel');
+  if (!pl) return;
+  const txt = main + (sub ? ' · ' + sub : '');
+  if (pl.textContent !== txt) pl.textContent = txt;
 }
 
 function handStep(){
   if (!video.videoWidth || video.readyState < 2) return;
+  handFrameNo++;
   handCtx2.drawImage(video, 0, 0, HAND_W, HAND_H);
   const d = handCtx2.getImageData(0, 0, HAND_W, HAND_H).data;
   const N = HAND_W * HAND_H;
@@ -5958,72 +5985,153 @@ function handStep(){
 
   const seen = new Uint8Array(N);
   const stack = new Int32Array(N);
-  const comp = new Uint8Array(N);
   const list = [];
-  let bn = 0;
+  const comps = [];
   for (let i = 0; i < N; i++){
     if (!mask[i] || seen[i]) continue;
     let sp = 0; stack[sp++] = i; seen[i] = 1; list.length = 0;
+    let sx = 0, sy = 0, cx0 = HAND_W, cy0 = HAND_H, cx1 = -1, cy1 = -1;
     while (sp > 0){
       const q = stack[--sp]; list.push(q);
       const x = q % HAND_W, y = (q - x) / HAND_W;
+      sx += x; sy += y;
+      if (x < cx0) cx0 = x; if (x > cx1) cx1 = x;
+      if (y < cy0) cy0 = y; if (y > cy1) cy1 = y;
       if (x > 0 && mask[q-1] && !seen[q-1]){ seen[q-1] = 1; stack[sp++] = q-1; }
       if (x < HAND_W-1 && mask[q+1] && !seen[q+1]){ seen[q+1] = 1; stack[sp++] = q+1; }
       if (y > 0 && mask[q-HAND_W] && !seen[q-HAND_W]){ seen[q-HAND_W] = 1; stack[sp++] = q-HAND_W; }
       if (y < HAND_H-1 && mask[q+HAND_W] && !seen[q+HAND_W]){ seen[q+HAND_W] = 1; stack[sp++] = q+HAND_W; }
     }
-    if (list.length > bn){
-      bn = list.length;
-      comp.fill(0);
-      for (let k = 0; k < list.length; k++) comp[list[k]] = 1;
+    const a = list.length;
+    if (a >= 70){
+      comps.push({ area: a, cx: sx / a, cy: sy / a, x0: cx0, y0: cy0, x1: cx1, y1: cy1 });
     }
   }
+  comps.sort(function(p, q){ return q.area - p.area; });
+  const top = comps.slice(0, 6);
 
-  if (bn < 120){ handBase = handBase ? handBase * 0.97 : 0; setGesture('none', false); paintHand(null); return; }
-
-  let x0 = HAND_W, y0 = HAND_H, x1 = -1, y1 = -1;
-  for (let i = 0; i < N; i++){
-    if (!comp[i]) continue;
-    const x = i % HAND_W, y = (i - x) / HAND_W;
-    if (x < x0) x0 = x; if (x > x1) x1 = x;
-    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  /* 追踪：按质心就近匹配，给每坨算“运动分”。脸/墙不动 → 分数趋零 → 不会被选中；
+     真正在开合的那只手动作分最高 → 锁定它。这样脸比手大也不会抢走判定 */
+  const used = new Array(handTracks.length).fill(false);
+  for (let ci = 0; ci < top.length; ci++){
+    const c = top[ci];
+    let best = -1, bd = 1e9;
+    for (let i = 0; i < handTracks.length; i++){
+      if (used[i]) continue;
+      const t = handTracks[i];
+      const dd = Math.sqrt((t.cx - c.cx) * (t.cx - c.cx) + (t.cy - c.cy) * (t.cy - c.cy));
+      if (dd < bd){ bd = dd; best = i; }
+    }
+    const fill = c.area / Math.max(1, (c.x1 - c.x0 + 1) * (c.y1 - c.y0 + 1));
+    if (best >= 0 && bd < HAND_W * 0.28){
+      const t = handTracks[best]; used[best] = true;
+      const prev = t.area || c.area;
+      const jump = Math.abs(c.area - prev) / Math.max(80, prev);
+      t.cx = c.cx; t.cy = c.cy; t.area = c.area; t.fill = fill;
+      t.x0 = c.x0; t.y0 = c.y0; t.x1 = c.x1; t.y1 = c.y1;
+      t.base = t.base ? t.base + (c.area - t.base) * 0.045 : c.area;
+      t.score = (t.score || 0) * 0.8 + Math.min(1.5, jump) * 0.2;
+      t.miss = 0;
+    } else {
+      handTracks.push({ id: ++handTrackSeq, cx: c.cx, cy: c.cy, area: c.area, base: c.area,
+                        score: 0, miss: 0, fill: fill,
+                        x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1 });
+    }
   }
-  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
-  const fill = bn / (bw * bh);
+  for (let i = 0; i < handTracks.length; i++) if (!used[i]) handTracks[i].miss = (handTracks[i].miss || 0) + 1;
+  handTracks = handTracks.filter(function(t){ return t.miss < 10; });
 
-  if (!handBase) handBase = bn;
-  const k = bn / handBase;
+  let pick = null, bestScore = -1;
+  for (let i = 0; i < handTracks.length; i++){
+    const t = handTracks[i];
+    if (t.miss > 0 || t.area < 140) continue;
+    const sc = t.score + (t.id === handState.pickId ? 0.05 : 0);
+    if (sc > bestScore){ bestScore = sc; pick = t; }
+  }
+  if (!pick){
+    setGesture('none', false);
+    setPipText('把手放进画面', '');
+    if (window.__DBG) handDbg('none', 0);
+    return;
+  }
+  handState.pickId = pick.id;
 
-  // 只看“相对变化”：手在镜头前张开=面积涨，握拳=面积掉；不依赖绝对大小，不用肤色以外的假设
-  let g = 'none';
-  if (k > 1.28) g = 'open';
-  else if (k < 0.74) g = 'fist';
-
-  // 触发后基线直接挪到当前，等下一次反向动作；没判出动作时慢慢跟，适应你换位置
-  if (g === 'none') handBase += (bn - handBase) * 0.05;
-  else handBase = bn;
-  if (handBase < 150) handBase = bn;
+  /* 判动作看“近 0.9 秒的变化量”，不看绝对大小：
+     张开 = 当前面积比窗口内最小值大 20% 以上；握拳 = 比窗口内最大值小 17% 以上。
+     这样离镜头远近、慢慢挪位置都不会误判，来回做多少次都灵 */
+  /* 判动作：画面里每一坨肤色块各自记「最近 8 帧的面积变化」，谁的变化最有说服力就听谁的。
+     脸比手大、手不是最大那一坨、甚至两坨同时在动，都不影响判定 */
+  let g = 'none', gTrack = null, gStrength = 0;
+  for (let ti = 0; ti < handTracks.length; ti++){
+    const tk = handTracks[ti];
+    if (tk.miss > 0 || tk.area < 140) continue;
+    if (!tk.hist) tk.hist = [];
+    tk.hist.push(tk.area);
+    if (tk.hist.length > 8) tk.hist.shift();
+    if (tk.hist.length < 4) continue;
+    let mn = tk.area, mx = tk.area;
+    for (let hi = 0; hi < tk.hist.length; hi++){
+      if (tk.hist[hi] < mn) mn = tk.hist[hi];
+      if (tk.hist[hi] > mx) mx = tk.hist[hi];
+    }
+    const up = tk.area / Math.max(1, mn);
+    const down = tk.area / Math.max(1, mx);
+    if (up > 1.18 && tk.area > mx * 0.97){
+      if (up - 1 > gStrength){ g = 'open'; gTrack = tk; gStrength = up - 1; }
+    } else if (down < 0.85 && tk.area < mn * 1.03){
+      if (1 - down > gStrength){ g = 'fist'; gTrack = tk; gStrength = 1 - down; }
+    }
+  }
+  if (gTrack) pick = gTrack;
 
   setGesture(g, true);
-  const pl = document.getElementById('pipLabel');
-  if (pl) pl.textContent = (g === 'open' ? '掌心 开' : g === 'fist' ? '拳头 合' : '把手放进画面')
-    + ' · 面积' + bn + ' 填充' + fill.toFixed(2);
-  paintHand(comp);
+
+  if (g === 'open' || g === 'fist'){ pick.lastG = g; pick.lastAt = performance.now(); }
+  const fresh = (pick.lastG && (performance.now() - pick.lastAt) < 1500) ? pick.lastG : 'none';
+  setPipText(fresh === 'open' ? '掌心张开 · 开' : fresh === 'fist' ? '握拳 · 合' : '手在画面里',
+             '面积' + pick.area + (camRes ? ' · ' + camRes : ''));
+
+  camOverlay(pick);
+  if (window.__DBG) handDbg(g, gStrength);
 }
 
-function paintHand(comp){
-  if (!camCtx) return;
-  const w = 160, h = 120;
-  camCtx.clearRect(0, 0, w, h);
-  if (!comp) return;
-  camCtx.fillStyle = 'rgba(255,206,140,.85)';
-  const sx = w / HAND_W, sy = h / HAND_H;
-  for (let i = 0; i < HAND_W * HAND_H; i++){
-    if (!comp[i]) continue;
-    const x = i % HAND_W, y = (i - x) / HAND_W;
-    camCtx.fillRect(x * sx, y * sy, sx, sy);
-  }
+let camOvCtx = null;
+function camOverlay(t){
+  try{
+    const c = document.getElementById('camCanvas');
+    if (!c) return;
+    if (!camOvCtx){
+      c.width = 320; c.height = 240;
+      camOvCtx = c.getContext('2d');
+    }
+    const w = c.width, h = c.height;
+    camOvCtx.clearRect(0, 0, w, h);
+    if (!t || t.x0 === undefined) return;
+    const kx = w / HAND_W, ky = h / HAND_H;
+    camOvCtx.lineWidth = 2;
+    camOvCtx.strokeStyle = 'rgba(246,206,146,.95)';
+    camOvCtx.strokeRect(t.x0 * kx, t.y0 * ky, (t.x1 - t.x0 + 1) * kx, (t.y1 - t.y0 + 1) * ky);
+    camOvCtx.beginPath();
+    camOvCtx.arc(t.cx * kx, t.cy * ky, 3, 0, 7);
+    camOvCtx.fillStyle = 'rgba(120,230,160,.95)';
+    camOvCtx.fill();
+  }catch (e){}
 }
+
+function paintHand(comp){ /* 预览直接显示清晰视频，不再糊一层马赛克蒙版 */ }
+
+/* 调试探针：只读，不影响运行 */
+try{
+  window.__hsProbe = function(){
+    return JSON.stringify({
+      pick: handState.pickId, g: handState.gesture, f: handFrameNo, cost: Math.round(handCost),
+      tracks: handTracks.map(function(t){
+        return [t.id, Math.round(t.area), Math.round(t.base), (t.ratio !== undefined ? t.ratio : 0),
+                Number((t.score || 0).toFixed(2)), t.miss || 0, Math.round(t.cx), Math.round(t.cy)];
+      })
+    });
+  };
+}catch (e){}
 
 function updateCamDot(){
   let cls = 'dot-live';
@@ -6055,7 +6163,7 @@ function setGesture(g, hasHand){
     }
   }
 
-  if (now - handState.lastTrigger < 450) return;
+  if (now - handState.lastTrigger < 700) return;
   if ((handState.frames || 0) < 2) return;
 
   if (g === 'open' && hasHand && !state.open){
