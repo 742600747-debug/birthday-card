@@ -1240,7 +1240,7 @@ body.is-locked #hintBar{ opacity:0; }
       <button class="btn on" id="pApply">生成二维码</button>
     </div>
 
-    <p class="pn-hint">口令对了会出一张二维码，用手机扫码才进得去；一串口令只出一张码，生成过就不能再生成。</p>
+    <p class="pn-hint">口令对了会出一张二维码，用手机扫码才进得去；一串口令固定一张码，重复点就是把同一张再给你看一次。</p>
     <!-- 管理员专用：右下角这颗星星，点开要输管理员密码 -->
     <button class="pn-owner" id="pOwner" type="button" title="管理员入口" aria-label="管理员入口">★</button>
   </div>
@@ -5275,7 +5275,20 @@ function makeQR(text){
     const q = qrcode(0, 'M');
     q.addData(text);
     q.make();
-    return q.createDataURL(6, 3);
+    const n = q.getModuleCount();
+    const cell = 8, pad = cell * 4;            // 4 格静区，扫码才认
+    const side = n * cell + pad * 2;
+    const cv = document.createElement('canvas');
+    cv.width = side; cv.height = side;
+    const cx = cv.getContext('2d');
+    cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, side, side);
+    cx.fillStyle = '#000000';
+    for (let r = 0; r < n; r++){
+      for (let c = 0; c < n; c++){
+        if (q.isDark(r, c)) cx.fillRect(pad + c * cell, pad + r * cell, cell, cell);
+      }
+    }
+    return cv.toDataURL('image/png');
   } catch (e){
     return '';
   }
@@ -6342,11 +6355,8 @@ function bindUI(){
     const nameIn = ($('#pName').value || '').trim().slice(0, 12);
     const ageIn = ($('#pAge').value || '').replace(/[^0-9]/g, '').slice(0, 3);
     applyPersona(nameIn || CONFIG.name, ageIn);   // 填了就写这个名字，没填沿用链接里的名字或「朋友」
-    // 一码一用：这串口令已经出过码，就不再给第二张
-    if (qrIsUsed(nonce)){
-      toast('这串口令的二维码已经生成过了 · 一码一用');
-      return;
-    }
+    // 一码一用：同一串口令永远只对应同一张码；再次点就把这张码重新展示一遍，不判死
+    const qrReopen = qrIsUsed(nonce);
     // 口令对了先出二维码：得用手机扫码打开，才真正进到贺卡里
     WISH = ($('#pWish').value || '').trim().slice(0, 60);
     if (PHOTO_DATA && !state.photos.length){     // 这张照片先留在本机这份卡上
@@ -6357,9 +6367,9 @@ function bindUI(){
     showQR(qrLink(nonce, nameIn || CONFIG.name, ageIn, WISH));
     qrMarkUsed(nonce);
     const qbtn = $('#pApply');
-    if (qbtn){ qbtn.textContent = '已生成 · 一码一用'; qbtn.disabled = true; }
+    if (qbtn){ qbtn.textContent = '再看一次二维码'; qbtn.disabled = false; }
     closePersona();
-    toast('口令正确 · 用手机扫码打开贺卡');
+    toast(qrReopen ? '还是同一张码 · 用手机扫它就行' : '口令正确 · 用手机扫码打开贺卡');
   };
   $('#pApply').addEventListener('click', doApply);
   $('#qrClose').addEventListener('click', () => { hideQR(); openPersona(); });
