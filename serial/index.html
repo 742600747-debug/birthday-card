@@ -553,7 +553,7 @@ button{ font:inherit; color:inherit; }
 }
 #lightbox.on figure{ transform:scale(1); }
 #lightbox img{
-  max-width:100%; max-height:74vh; object-fit:contain;
+  max-width:none; max-height:none; object-fit:contain; image-rendering:auto;
   border-radius:3px;
   box-shadow:0 30px 90px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.1), 0 0 90px rgba(255,196,128,.12);
 }
@@ -5623,15 +5623,36 @@ function addPhotos(files){
   toast('已添加 ' + list.length + ' 张照片');
 }
 
+/* 把图按屏幕大小铺开：小图也放大，大图缩到看得全 */
+function fitLightbox(){
+  const img = $('#lbImg');
+  if (!img) return;
+  const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1;
+  const maxW = Math.min(window.innerWidth * 0.92, 980);
+  const maxH = window.innerHeight * 0.74;
+  const s = Math.min(maxW / iw, maxH / ih);
+  img.style.width  = Math.max(1, Math.round(iw * s)) + 'px';
+  img.style.height = Math.max(1, Math.round(ih * s)) + 'px';
+}
+
 function openLightbox(index){
   if (!state.photos[index]) return;
   state.lightbox = true;
-  $('#lbImg').src = state.photos[index].src;
-  $('#lbCap').textContent = '回忆 ' + (index + 1) + ' / ' + state.photos.length;
+  const img = $('#lbImg');
+  img.onload = () => {
+    fitLightbox();
+    const small = (img.naturalWidth || 0) < 300;
+    $('#lbCap').textContent = '回忆 ' + (index + 1) + ' / ' + state.photos.length
+      + (small ? ' · 码内缩略图，想更清晰要用原图链接' : '');
+  };
+  img.src = state.photos[index].src;
+  if (img.complete && img.naturalWidth) img.onload();
   $('#lightbox').classList.add('on');
   $('#lightbox').setAttribute('aria-hidden', 'false');
   state.activePhoto = index;
 }
+
+window.addEventListener('resize', () => { if (state.lightbox) fitLightbox(); });
 function closeLightbox(){
   state.lightbox = false;
   $('#lightbox').classList.remove('on');
