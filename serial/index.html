@@ -1040,6 +1040,52 @@ body.is-locked #hintBar{ opacity:0; }
   border-color:rgba(255,236,196,.8);
 }
 
+/* ===== 制作向导：三步（写人 → 放照片 → 出专属代码） ===== */
+#wiz{
+  position:fixed; inset:0; z-index:126;
+  display:grid; place-items:center; padding:18px;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(255,186,120,.13), rgba(8,5,9,.92) 44%, rgba(4,3,6,.985) 76%);
+  -webkit-backdrop-filter:blur(16px) saturate(1.06); backdrop-filter:blur(16px) saturate(1.06);
+  opacity:0; pointer-events:none; transition:opacity .45s ease;
+}
+#wiz.on{ opacity:1; pointer-events:auto; }
+#wiz .pn-card{ transform:translateY(16px) scale(.985); }
+#wiz.on .pn-card{ transform:none; }
+.wz-step[hidden]{ display:none !important; }
+.wz-nav{ display:flex; align-items:center; gap:8px; margin:0 0 20px; }
+.wz-nav i{ flex:1; height:2px; border-radius:2px; background:rgba(232,194,149,.16); }
+.wz-nav i.on{ background:linear-gradient(90deg,#f3d9b4,#dcb47f); box-shadow:0 0 10px rgba(232,194,149,.5); }
+.wz-tip{
+  margin:0 0 16px; text-align:center;
+  font-family:var(--ui); font-size:11px; line-height:1.95; letter-spacing:.05em;
+  color:rgba(246,227,196,.5);
+}
+.wz-photo{ display:grid; place-items:center; gap:10px; padding:2px 0 4px; }
+.wz-photo .pn-pick{ width:100%; cursor:pointer; }
+.wz-code{
+  margin:6px 0 0; padding:13px 14px; border-radius:12px; max-height:24vh; overflow:auto;
+  border:1px dashed rgba(232,194,149,.42); background:rgba(255,255,255,.045);
+}
+.wz-codeTxt{
+  margin:0; font-family:var(--ui); font-size:11px; line-height:1.75; letter-spacing:.02em;
+  color:#ffe6bd; word-break:break-all; -webkit-user-select:all; user-select:all;
+}
+.wz-note{
+  margin:12px 0 0; font-family:var(--ui); font-size:10.5px; line-height:1.95;
+  letter-spacing:.04em; color:rgba(246,227,196,.38); text-align:center;
+}
+/* 一码一用：这张卡在本机已经开过了 */
+#usedMask{
+  position:fixed; inset:0; z-index:140; display:grid; place-items:center; padding:26px;
+  background:radial-gradient(ellipse at 50% 34%, rgba(255,170,110,.09), rgba(5,4,7,.986) 46%, rgba(2,2,4,.998) 78%);
+  text-align:center;
+}
+#usedMask[hidden]{ display:none !important; }
+.um-card{ max-width:340px; }
+.um-title{ margin:0 0 14px; font-family:var(--display); font-size:24px; letter-spacing:.16em; color:#f8efe0; }
+.um-sub{ margin:0; font-family:var(--ui); font-size:12px; line-height:2.15; letter-spacing:.06em; color:rgba(246,227,196,.5); }
+
 </style>
 </head>
 <body class="is-closed"><div id="bootVeil" style="position:fixed;inset:0;z-index:9998;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#070606;color:#e8c295;font:500 13px/1 Inter,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.28em;transition:opacity .55s ease">
@@ -1304,6 +1350,63 @@ body.is-locked #hintBar{ opacity:0; }
     <p class="qr-url" id="qrUrl"></p>
     <button class="qr-copy" id="qrCopy" type="button">复制链接（扫不动就用这个发给对方）</button>
     <p class="qr-note">扫码后直接进贺卡：蜡烛、三章和随机祝福都在里面。<br>这张码只对应你刚填的那一串序列号。</p>
+  </div>
+</div>
+
+<!-- ===== 制作向导：填名字/年龄/祝福 → 加照片 → 出一串「专属代码」 ===== -->
+<div id="wiz" aria-hidden="true">
+  <div class="pn-card" role="dialog" aria-modal="true" aria-label="制作我的圣诞卡">
+    <p class="pn-kicker">专属圣诞贺卡</p>
+    <div class="wz-nav"><i id="wzBar1" class="on"></i><i id="wzBar2"></i><i id="wzBar3"></i></div>
+    <h3 class="pn-title" id="wzTitle">写上是谁</h3>
+    <p class="pn-sub" id="wzSub">名字和年龄决定卡上写谁，祝福语会印在内页</p>
+
+    <div class="wz-step" id="wzS1">
+      <label class="pn-field"><span>名字</span>
+        <span class="pn-wrap"><input id="wzName" type="text" maxlength="12" placeholder="想写谁就填谁" autocomplete="off" spellcheck="false"></span>
+      </label>
+      <label class="pn-field"><span>年龄（可留空）</span>
+        <span class="pn-wrap"><input id="wzAge" type="text" inputmode="numeric" maxlength="3" placeholder="例如 23" autocomplete="off" spellcheck="false"></span>
+      </label>
+      <label class="pn-field"><span>祝福语（可留空）</span>
+        <span class="pn-wrap"><textarea id="wzWish" rows="3" maxlength="60" placeholder="想对 TA 说的一句话"></textarea></span>
+      </label>
+      <div class="pn-row"><button class="btn on" id="wzNext1" type="button">下一步</button></div>
+    </div>
+
+    <div class="wz-step" id="wzS2" hidden>
+      <p class="wz-tip">扫码的人外面看到小图，点开就是原图</p>
+      <div class="wz-photo">
+        <label class="pn-pick" id="wzPick" for="pPhoto">
+          <img id="wzPrev" alt="" hidden>
+          <span id="wzPickTip">＋ 添加照片</span>
+        </label>
+        <p class="pn-hdMsg" id="wzPhotoMsg"></p>
+      </div>
+      <div class="pn-row">
+        <button class="btn ghost" id="wzBack2" type="button">上一步</button>
+        <button class="btn on" id="wzNext2" type="button">保存 · 下一步</button>
+      </div>
+    </div>
+
+    <div class="wz-step" id="wzS3" hidden>
+      <p class="wz-tip" id="wzS3Tip">点下面这颗按钮，会生成一串专属代码<br>把这串代码发给做卡的人，他会回你一张二维码</p>
+      <div class="wz-code" id="wzCodeBox" hidden><p class="wz-codeTxt" id="wzCodeTxt"></p></div>
+      <div class="pn-row">
+        <button class="btn ghost" id="wzBack3" type="button">上一步</button>
+        <button class="btn on" id="wzMake" type="button">生成二维码</button>
+      </div>
+      <button class="btn ghost" id="wzCopy" type="button" style="width:100%;justify-content:center;padding:12px;font-size:12px;letter-spacing:.16em;margin-top:10px" hidden>复制这串代码</button>
+      <p class="wz-note" id="wzNote"></p>
+    </div>
+  </div>
+</div>
+
+<!-- 一码一用：这张卡已经在本机打开过 -->
+<div id="usedMask" hidden>
+  <div class="um-card">
+    <p class="um-title">这张卡已经打开过了</p>
+    <p class="um-sub">每张卡只对应一次打开。<br>想再看，请让做卡的人发一张新的。</p>
   </div>
 </div>
 
@@ -3971,6 +4074,9 @@ function applyPersona(rawName, rawAge){
   try {
     const keep = new URLSearchParams(location.search);
     const parts = URL_NONCE ? ['k=' + URL_NONCE] : [];
+    let dKeep = '';
+    try { dKeep = (keep.get('d') || '').trim(); } catch (e) {}
+    if (dKeep) parts.push('d=' + dKeep);
     const kt = (keep.get('t') || '').trim();
     if (URL_NONCE && kt && qrTicketOk(kt, URL_NONCE)) parts.push('t=' + kt);
     const kn = (keep.get('n') || '').trim();
@@ -6971,6 +7077,230 @@ function tick(now){
   if (renderer && scene && camera) renderer.render(scene, camera);
 }
 
+/* ============================================================================
+   制作向导（新版）：名字 / 年龄 / 祝福 → 照片 → 一串「专属代码」
+   ----------------------------------------------------------------------------
+   代码 = XML1- + base64url(JSON)，JSON = {i:唯一编号, n:名字, a:年龄, w:祝福, p:高清图地址}
+   扫码链接 = ?d=<代码>
+   一码一用：首次打开后在本机记下编号；同一台设备再打开只显示「已经打开过了」
+   ============================================================================ */
+const WIZ_PREFIX = 'XML1-';
+function wizEncode(obj){
+  return WIZ_PREFIX + b64e(JSON.stringify(obj));
+}
+function wizDecode(raw){
+  let s = String(raw || '').trim();
+  const m = s.match(/[?&]d=([^&#]+)/);
+  if (m){ try { s = decodeURIComponent(m[1]); } catch (e) { s = m[1]; } }
+  s = s.replace(/\s+/g, '');
+  if (s.indexOf(WIZ_PREFIX) === 0) s = s.slice(WIZ_PREFIX.length);
+  if (!s) return null;
+  let obj = null;
+  try { obj = JSON.parse(b64d(s)); } catch (e) { obj = null; }
+  if (!obj || (!obj.i && !obj.n)) return null;
+  return {
+    i: String(obj.i || '').toUpperCase().slice(0, 12),
+    n: String(obj.n || '').slice(0, 12),
+    a: String(obj.a || '').replace(/[^0-9]/g, '').slice(0, 3),
+    w: String(obj.w || '').slice(0, 80),
+    p: String(obj.p || '')
+  };
+}
+function wizId(){
+  let s = '';
+  const A = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  for (let i = 0; i < 8; i++) s += A[Math.floor(Math.random() * A.length)];
+  return s;
+}
+
+/* —— 一码一用（本机记录）—— */
+const USED_KEY = 'hbd_card_used_v1';
+function usedList(){
+  try { const a = JSON.parse(localStorage.getItem(USED_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+function cardUsed(id){
+  const k = String(id || '').toUpperCase();
+  if (!k) return false;
+  return usedList().indexOf(k) > -1;
+}
+function markCardUsed(id){
+  const k = String(id || '').toUpperCase();
+  if (!k) return;
+  try {
+    const a = usedList();
+    if (a.indexOf(k) < 0){ a.push(k); localStorage.setItem(USED_KEY, JSON.stringify(a.slice(-300))); }
+  } catch (e) {}
+}
+
+let wizStep = 1;
+let wizOpen = false;
+
+function wizShow(step){
+  wizStep = step;
+  const on = (id, v) => { const el = document.getElementById(id); if (el) el.hidden = !v; };
+  on('wzS1', step === 1); on('wzS2', step === 2); on('wzS3', step === 3);
+  const b1 = document.getElementById('wzBar1'), b2 = document.getElementById('wzBar2'), b3 = document.getElementById('wzBar3');
+  if (b1) b1.className = step >= 1 ? 'on' : '';
+  if (b2) b2.className = step >= 2 ? 'on' : '';
+  if (b3) b3.className = step >= 3 ? 'on' : '';
+  const T = document.getElementById('wzTitle'), S = document.getElementById('wzSub');
+  if (T && S){
+    if (step === 1){ T.textContent = '写上是谁'; S.textContent = '名字和年龄决定卡上写谁，祝福语会印在内页'; }
+    else if (step === 2){ T.textContent = '放一张照片'; S.textContent = '照片会跟着这张卡一起走'; }
+    else { T.textContent = '拿到专属代码'; S.textContent = '做卡的人凭这串代码，给你出唯一一张二维码'; }
+  }
+  const card = document.querySelector('#wiz .pn-card');
+  if (card) card.scrollTop = 0;
+}
+
+function openWizard(){
+  const w = document.getElementById('wiz');
+  if (!w) return;
+  wizOpen = true;
+  document.body.classList.add('is-locked');
+  wizShow(1);
+  w.classList.add('on');
+  w.setAttribute('aria-hidden', 'false');
+  setTimeout(() => { try { document.getElementById('wzName').focus(); } catch (e) {} }, 360);
+}
+function closeWizard(){
+  const w = document.getElementById('wiz');
+  if (!w) return;
+  wizOpen = false;
+  w.classList.remove('on');
+  w.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('is-locked');
+}
+
+function wizBind(){
+  const g = (id) => document.getElementById(id);
+  const root = g('wiz');
+  if (!root || root.dataset.bound) return;
+  root.dataset.bound = '1';
+
+  const nameOf = () => ((g('wzName') || {}).value || '').trim().slice(0, 12);
+  const ageOf  = () => ((g('wzAge')  || {}).value || '').replace(/[^0-9]/g, '').slice(0, 3);
+  const wishOf = () => ((g('wzWish') || {}).value || '').trim().slice(0, 60);
+
+  g('wzNext1').addEventListener('click', () => {
+    if (!nameOf()){ toast('先写上名字 · 卡上总得有个称呼'); try { g('wzName').focus(); } catch (e) {} return; }
+    unlockAudio();
+    wizShow(2);
+    syncPhoto();
+  });
+  g('wzBack2').addEventListener('click', () => wizShow(1));
+  g('wzBack3').addEventListener('click', () => wizShow(2));
+
+  /* 选照片：这一步的「＋ 添加照片」是 <label for="pPhoto">，点它就走原来那条
+     流水线（#pPhoto 会压小图 + 自动传高清原图），这里只负责把结果读回来展示 */
+  const syncPhoto = () => {
+    const pv = g('wzPrev'), tip = g('wzPickTip'), msgBox = g('wzPhotoMsg');
+    const hd = (typeof PHOTO_URL === 'string' && PHOTO_URL) ? PHOTO_URL : '';
+    const small = (typeof PHOTO_DATA === 'string') ? PHOTO_DATA : '';
+    const src = hd || small;
+    if (src && pv){ if (pv.getAttribute('src') !== src) pv.src = src; pv.hidden = false; }
+    const oldTip = g('pPhotoTip');
+    const hdMsg = g('pHdMsg');
+    if (tip){
+      if (hd) tip.textContent = '原图已上传 · 点开就是原画质（点一下可换一张）';
+      else if (small) tip.textContent = (oldTip && oldTip.textContent) || '已选好，正在传高清原图…';
+      else tip.textContent = '＋ 添加照片';
+    }
+    if (msgBox){
+      const t = (hdMsg && hdMsg.textContent) ? hdMsg.textContent : '';
+      msgBox.textContent = /正在/.test(t) || /好啦|已上传/.test(t) ? t : '';
+    }
+    return { hd: hd, small: small, msg: (hdMsg && hdMsg.textContent) || '' };
+  };
+  setInterval(() => { if (wizOpen && wizStep === 2) syncPhoto(); }, 500);
+
+  g('wzNext2').addEventListener('click', () => {
+    const st = syncPhoto();
+    if (st.small && !st.hd && !/没传上去|读不出来/.test(st.msg)){
+      toast('照片还在上传高清原图，再等几秒');
+      return;
+    }
+    unlockAudio();
+    wizShow(3);
+  });
+
+  g('wzMake').addEventListener('click', () => {
+    unlockAudio();
+    const name = nameOf() || '朋友';
+    const age = ageOf();
+    const wish = wishOf();
+    const photo = (typeof PHOTO_URL === 'string' ? PHOTO_URL : '') || '';
+    const code = wizEncode({ i: wizId(), n: name, a: age, w: wish, p: photo });
+    const txt = g('wzCodeTxt');
+    if (txt) txt.textContent = code;
+    const box = g('wzCodeBox');
+    if (box) box.hidden = false;
+    const cp = g('wzCopy');
+    if (cp) cp.hidden = false;
+    const note = g('wzNote');
+    if (note) note.innerHTML = '把上面这串整段发给做卡的人。<br>一张码只对这一次，扫过一次就失效。';
+    toast('代码已生成 · 复制发给做卡的人');
+    try { box.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  });
+
+  g('wzCopy').addEventListener('click', () => {
+    const txt = (g('wzCodeTxt') && g('wzCodeTxt').textContent) || '';
+    if (!txt) return;
+    const done = () => { g('wzCopy').textContent = '已复制 · 发给做卡的人'; };
+    const fb = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); document.body.removeChild(ta); done();
+      } catch (e) { toast('复制失败 · 长按上面那串手动选'); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(done).catch(fb);
+    } else fb();
+  });
+
+  ['wzName', 'wzAge'].forEach((id) => {
+    const el = g(id);
+    if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter'){ e.preventDefault(); g('wzNext1').click(); } });
+  });
+}
+
+/* 扫码端：把代码里的内容灌进卡里 */
+function wizApplyCard(card){
+  if (!card) return false;
+  state.unlocked = true;
+  if (card.n){
+    CONFIG.name = card.n;
+    CONFIG.insideGreeting = '亲爱的 ' + CONFIG.name + '，';
+  }
+  if (card.a){
+    const an = parseInt(card.a, 10);
+    if (an > 0 && an < 130) CONFIG.age = an;
+  }
+  if (card.w) WISH = card.w;
+  if (card.p){
+    PHOTO_URL = card.p;
+    PHOTO_DATA = card.p;
+  }
+  applyPersona(CONFIG.name, CONFIG.age ? String(CONFIG.age) : '');
+  document.body.classList.remove('is-locked');
+  const fabBtn = document.getElementById('addPhotoFab');
+  if (fabBtn) fabBtn.classList.add('on');
+  if (PHOTO_DATA && !state.photos.length){
+    state.photos.push({ src: PHOTO_DATA });
+    state.activePhoto = 0;
+    try { buildHeart(true); refreshSingle(); updatePhotoCount(); } catch (e) {}
+  }
+  return true;
+}
+
+function wizShowUsed(){
+  const m = document.getElementById('usedMask');
+  if (m) m.hidden = false;
+  document.body.classList.add('is-locked');
+}
+
 /* ============================ 启动 ======================================== */
 async function waitFonts(){
   if (!document.fonts || !document.fonts.load) return;
@@ -7020,7 +7350,21 @@ async function boot(){
   makeSnow();
   requestAnimationFrame(tick);
 
-  // 扫码进来的（?k= 且票据 t 对）直接放行；否则第一屏仍是口令锁屏
+  /* 新版扫码端：?d=<专属代码>，一码一用（本机只开一次） */
+  const cardFromUrl = (function(){
+    try {
+      const d = (new URLSearchParams(location.search).get('d') || '').trim();
+      return d ? wizDecode(d) : null;
+    } catch (e) { return null; }
+  })();
+  if (cardFromUrl){
+    if (cardUsed(cardFromUrl.i)){ wizShowUsed(); return; }
+    wizApplyCard(cardFromUrl);
+    markCardUsed(cardFromUrl.i);
+    return;
+  }
+
+  // 旧版扫码进来的（?k= 且票据 t 对）直接放行
   const scanned = (function(){
     let t = '';
     try { t = (new URLSearchParams(location.search).get('t') || '').trim(); } catch (e) { t = ''; }
@@ -7037,7 +7381,7 @@ async function boot(){
       try { buildHeart(true); refreshSingle(); updatePhotoCount(); } catch (e) {}
     }
   } else {
-    setTimeout(() => openPersona(true), 420);
+    setTimeout(() => { try { wizBind(); } catch (e) {} openWizard(); }, 420);
   }
 
   // 备用入口：链接后面加 ?owner=1 直接进「审批 · 发口令」
