@@ -696,8 +696,8 @@ body.is-locked #hintBar{ opacity:0; }
 }
 .pn-field textarea::placeholder{ color:rgba(246,227,196,.2); }
 .pn-pick{
-  display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:12px;
-  border:1px dashed rgba(232,194,149,.3); background:rgba(255,255,255,.03);
+  display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:12px;
+  border:1px dashed rgba(232,194,149,.5); background:rgba(255,255,255,.05);
   cursor:pointer; transition:border-color .3s, background .3s;
 }
 .pn-pick:hover{ border-color:rgba(232,194,149,.55); background:rgba(255,255,255,.055); }
@@ -705,7 +705,7 @@ body.is-locked #hintBar{ opacity:0; }
   width:46px; height:46px; border-radius:10px; object-fit:cover; flex:0 0 auto;
   border:1px solid rgba(232,194,149,.35);
 }
-#pPhotoTip{ font-family:var(--ui); font-size:12px; letter-spacing:.1em; color:rgba(246,227,196,.5); }
+#pPhotoTip{ font-family:var(--ui); font-size:13px; letter-spacing:.08em; color:rgba(246,227,196,.78); }
 .pn-photoTip{
   margin:8px 0 0 2px; font-family:var(--ui); font-size:9.5px; line-height:1.7;
   letter-spacing:.04em; color:rgba(246,227,196,.26);
@@ -1215,7 +1215,7 @@ body.is-locked #hintBar{ opacity:0; }
       <span>照片（可留空）</span>
       <label class="pn-pick" for="pPhoto">
         <img id="pPhotoPrev" alt="" hidden>
-        <span id="pPhotoTip">点这里从相册或电脑里选一张</span>
+        <span id="pPhotoTip">＋ 选一张照片（写进二维码，对方扫码就能看到）</span>
         <input type="file" id="pPhoto" accept="image/*" hidden>
       </label>
       <p class="pn-photoTip" id="pPhotoNote">选好就压成小图写进二维码，对方扫开就能看到这张脸；想更清楚，可以让 TA 扫码后再点右下角「＋ 照片」补一张原图。</p>
