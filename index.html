@@ -955,9 +955,11 @@ function fitCamera() {
   // 竖屏手机：章节整体略缩，保证爱心光轨和蛋糕完整入镜
   if (heartGroup && singleGroup && cakeGroup) {
     var narrow = aspect < 0.72;
+    // 屏幕越方，蛋糕缩得越多，给下面「许个愿吧！」留出干净位置
+    var cakeK = aspect >= 1.55 ? 1 : Math.max(0.74, 0.74 + (aspect - 0.72) * 0.32);
     heartGroup.scale.setScalar(narrow ? 0.74 : 1);
     singleGroup.scale.setScalar(narrow ? 0.92 : 1);
-    cakeGroup.scale.setScalar(narrow ? 0.78 : 0.84);
+    cakeGroup.scale.setScalar(narrow ? 0.78 : 0.84 * cakeK);
   }
 }
 
@@ -1182,7 +1184,7 @@ function replayHeart() {
 }
 
 /* ---------- 第 2 章：时光回忆录（一本会翻的书） ---------- */
-var BK_PW = 1.30, BK_PH = 2.00, BK_Y = 0.34;
+var BK_PW = 1.16, BK_PH = 1.86, BK_Y = 0.30;
 var bookOpen = false, bookCoverT = 0;
 
 function bookHeart(g, cx, cy, r, color) {
@@ -1213,6 +1215,17 @@ function bookPageCanvas(srcCanvas, side) {
   sg.addColorStop(1, 'rgba(92,68,46,0)');
   g.fillStyle = sg; g.fillRect(0, 0, W, H);
 
+  /* 书口（外缘）做出纸页厚度感 */
+  var oeX = side < 0 ? 0 : W;
+  var oiX = side < 0 ? 26 : W - 26;
+  var og = g.createLinearGradient(oeX, 0, oiX, 0);
+  og.addColorStop(0, 'rgba(126,96,66,.55)');
+  og.addColorStop(.4, 'rgba(126,96,66,.13)');
+  og.addColorStop(1, 'rgba(126,96,66,0)');
+  g.fillStyle = og; g.fillRect(side < 0 ? 0 : W - 26, 0, 26, H);
+  g.fillStyle = 'rgba(219,184,128,.5)';
+  g.fillRect(side < 0 ? 2 : W - 4, 0, 2, H);
+
   var pad = 40, top = 66, pw = W - pad * 2, ph = 500;
   g.save();
   roundRect(g, pad, top, pw, ph, 6); g.clip();
@@ -1240,37 +1253,64 @@ function bookPageCanvas(srcCanvas, side) {
   return c;
 }
 
-/* 封面：深酒红皮革 + 金色竖排书名 */
+/* 封面：竖版深酒红皮革 + 金色书名与副标题 */
 function bookCoverCanvas() {
-  var W = 900, H = 692, c = makeCanvas(W, H), g = c.getContext('2d');
+  var W = 720, H = 1160, c = makeCanvas(W, H), g = c.getContext('2d');
   var lg = g.createLinearGradient(0, 0, W, H);
-  lg.addColorStop(0, '#5c2428'); lg.addColorStop(.52, '#431a1e'); lg.addColorStop(1, '#2a0f12');
+  lg.addColorStop(0, '#5e2629'); lg.addColorStop(.5, '#431a1e'); lg.addColorStop(1, '#260d10');
   g.fillStyle = lg; g.fillRect(0, 0, W, H);
-  var rg = g.createRadialGradient(W * 0.5, H * 0.42, 20, W * 0.5, H * 0.42, W * 0.62);
-  rg.addColorStop(0, 'rgba(255,196,150,.16)'); rg.addColorStop(1, 'rgba(255,196,150,0)');
+  var rg = g.createRadialGradient(W * 0.52, H * 0.34, 20, W * 0.52, H * 0.34, W * 0.85);
+  rg.addColorStop(0, 'rgba(255,198,150,.17)'); rg.addColorStop(1, 'rgba(255,198,150,0)');
   g.fillStyle = rg; g.fillRect(0, 0, W, H);
-  for (var i = 0; i < 1500; i++) {
-    g.fillStyle = 'rgba(255,255,255,' + (Math.random() * 0.03).toFixed(3) + ')';
+  for (var i = 0; i < 2200; i++) {
+    g.fillStyle = 'rgba(255,255,255,' + (Math.random() * 0.028).toFixed(3) + ')';
     g.fillRect(Math.random() * W, Math.random() * H, 2, 2);
   }
-  var sg = g.createLinearGradient(0, 0, 130, 0);
-  sg.addColorStop(0, 'rgba(0,0,0,.6)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = sg; g.fillRect(0, 0, 130, H);
+  // 书脊一侧压暗
+  var sg = g.createLinearGradient(0, 0, 118, 0);
+  sg.addColorStop(0, 'rgba(0,0,0,.62)'); sg.addColorStop(.55, 'rgba(0,0,0,.22)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = sg; g.fillRect(0, 0, 118, H);
+  g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, 0, 12, H);
 
-  g.strokeStyle = 'rgba(226,190,132,.8)'; g.lineWidth = 3;
-  g.strokeRect(34, 30, W - 68, H - 60);
-  g.strokeStyle = 'rgba(226,190,132,.4)'; g.lineWidth = 1.5;
-  g.strokeRect(48, 44, W - 96, H - 88);
+  // 金色双线边框 + 四角装饰
+  g.strokeStyle = 'rgba(228,192,134,.85)'; g.lineWidth = 3;
+  roundRect(g, 32, 30, W - 64, H - 60, 10); g.stroke();
+  g.strokeStyle = 'rgba(228,192,134,.38)'; g.lineWidth = 1.4;
+  roundRect(g, 50, 48, W - 100, H - 96, 8); g.stroke();
+  g.strokeStyle = 'rgba(232,198,142,.62)'; g.lineWidth = 2;
+  var cn = [[74, 74, 1, 1], [W - 74, 74, -1, 1], [74, H - 74, 1, -1], [W - 74, H - 74, -1, -1]];
+  for (var k = 0; k < cn.length; k++) {
+    var px = cn[k][0], py = cn[k][1], dx = cn[k][2], dy = cn[k][3];
+    g.beginPath();
+    g.moveTo(px, py + dy * 34); g.lineTo(px, py); g.lineTo(px + dx * 34, py);
+    g.stroke();
+    g.beginPath();
+    g.arc(px + dx * 16, py + dy * 16, 5, 0, Math.PI * 2);
+    g.stroke();
+  }
 
+  // 竖排书名
   var title = '时光回忆录';
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = 'rgba(242,216,168,.97)';
-  g.shadowColor = 'rgba(255,205,140,.5)'; g.shadowBlur = 16;
-  g.font = '600 80px "STKaiti","KaiTi","STSong","PingFang SC",serif';
-  var topY = 128, lh = 90;
-  for (var t = 0; t < title.length; t++) g.fillText(title.charAt(t), W / 2, topY + t * lh);
+  g.fillStyle = 'rgba(244,220,176,.98)';
+  g.shadowColor = 'rgba(255,206,142,.55)'; g.shadowBlur = 18;
+  g.font = '600 104px "STKaiti","KaiTi","STSong","PingFang SC",serif';
+  var topY = 178, lh = 118;
+  for (var t = 0; t < title.length; t++) g.fillText(title.charAt(t), W * 0.40, topY + t * lh);
+
+  // 竖排副标题
+  var sub = '翻开属于我们的回忆';
+  g.fillStyle = 'rgba(234,204,158,.82)';
+  g.shadowBlur = 10;
+  g.font = '500 44px "STKaiti","KaiTi","PingFang SC",serif';
+  var sy = 322, slh = 60;
+  for (var s = 0; s < sub.length; s++) g.fillText(sub.charAt(s), W * 0.70, sy + s * slh);
   g.shadowBlur = 0;
-  bookHeart(g, W / 2, topY + title.length * lh + 4, 13, 'rgba(226,150,140,.9)');
+
+  bookHeart(g, W * 0.40, topY + title.length * lh - 8, 15, 'rgba(230,156,146,.92)');
+  // 下缘金色横线
+  g.strokeStyle = 'rgba(226,192,136,.45)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(W * 0.22, H - 132); g.lineTo(W * 0.78, H - 132); g.stroke();
   return c;
 }
 
@@ -1348,11 +1388,25 @@ function buildSingleGroup() {
   box.add(BK.hinge);
 
   BK.coverG = new THREE.Group();
-  BK.coverG.position.set(-BK_PW, BK_Y, 0.03);
-  BK.cover = plane(BK_PW * 2, BK_PH, new THREE.MeshBasicMaterial({ map: bookCoverTex(), transparent: true, opacity: 1, depthWrite: false, side: THREE.FrontSide }));
-  BK.cover.position.set(BK_PW, 0, 0);
+  BK.coverG.position.set(0, BK_Y, 0.03);
+  BK.cover = plane(BK_PW, BK_PH, new THREE.MeshBasicMaterial({ map: bookCoverTex(), transparent: true, opacity: 1, depthWrite: false, side: THREE.FrontSide }));
+  BK.cover.position.set(BK_PW / 2, 0, 0);
   BK.coverG.add(BK.cover);
   box.add(BK.coverG);
+
+  // 书本落在桌面上的阴影
+  var shTex = new THREE.CanvasTexture((function () {
+    var sc = makeCanvas(256, 128), sgx = sc.getContext('2d');
+    var srg = sgx.createRadialGradient(128, 64, 6, 128, 64, 126);
+    srg.addColorStop(0, 'rgba(0,0,0,.72)');
+    srg.addColorStop(.55, 'rgba(0,0,0,.3)');
+    srg.addColorStop(1, 'rgba(0,0,0,0)');
+    sgx.fillStyle = srg; sgx.fillRect(0, 0, 256, 128);
+    return sc;
+  })());
+  BK.shadow = plane(BK_PW * 2.9, 0.86, new THREE.MeshBasicMaterial({ map: shTex, transparent: true, opacity: 0.62, depthWrite: false }));
+  BK.shadow.position.set(0, BK_Y - BK_PH / 2 - 0.16, -0.12);
+  box.add(BK.shadow);
 
   singleGroup.userData.book = BK;
   prepGroup(singleGroup);
@@ -2456,6 +2510,9 @@ function tick() {
       var covT = bookOpen ? Math.min(1, bookCoverT + dt * 1.5) : 0;
       bookCoverT = covT;
       var ce = covT * covT * (3 - 2 * covT);
+      // 合着的时候是一本竖着的书，居中摆；翻开后向两侧展开
+      var bxp = singleGroup.userData.photoGroup;
+      if (bxp) bxp.position.x = -BK_PW * 0.5 * (1 - ce);
       BKb.coverG.rotation.y = -Math.PI * 0.60 * ce;
       BKb.cover.material.userData.k = Math.max(0, 1 - ce * 1.3);
       BKb.coverG.visible = BKb.cover.material.userData.k > 0.02;
