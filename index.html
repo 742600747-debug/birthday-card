@@ -4448,9 +4448,9 @@ var GATE = {
 };
 var WISH_MAX = 90;                // 祝福语上限（越短二维码越好扫）
 
-/* 如果你的网站地址是固定的，也可以写死在这里（例如 'https://abc.com/bday/'）；
-   留空 = 自动用当前页面的网址 */
-var SITE = '';
+/* 贺卡的固定线上地址：不管这个文件是从网上打开、还是从电脑里直接双击打开，
+   生成出来的二维码都指向这里，扫码的人才一定能看到贺卡 */
+var SITE = 'https://742600747-debug.github.io/birthday-card/';
 
 var P_DEFAULT = { name: CONFIG.name, age: CONFIG.age, wish: CONFIG.wish };
 
