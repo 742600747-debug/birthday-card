@@ -112,6 +112,8 @@
     display:flex;align-items:center;gap:9px;opacity:0;transition:opacity .6s;pointer-events:none;
   }
   #dock.on{opacity:1;pointer-events:auto}
+  /* 扫开贺卡的人是来看的，不给上传入口 */
+  body.viewer #dock{display:none!important}
   .up{
     font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:#f3dcb6;cursor:pointer;
     border:1px solid rgba(233,201,143,.38);border-radius:999px;padding:8px 13px;
@@ -4500,6 +4502,24 @@ function fmtCode(c) {
 }
 function normCode(s) { return String(s || '').replace(/\D/g, '').slice(0, 12); }
 
+/* 每次生成都换一个没被用过的随机贺卡码（云上已有就再摇一个，最多摇 6 次） */
+function freshCode() {
+  var tries = 0;
+  return new Promise(function (resolve) {
+    (function go() {
+      tries++;
+      var c = makeCode();
+      loadCardFromSite(c).then(function (hit) {
+        if (!hit) { resolve(c); return; }
+        if (tries >= 6) { resolve(makeCode()); return; }
+        go();
+      }, function () {
+        resolve(c);
+      });
+    })();
+  });
+}
+
 /* ================================================================
    12 · 内容打包 / 解包
    ================================================================ */
@@ -4889,7 +4909,8 @@ function bindWishUI() {
     if (pend > 0) { setWpMsg('照片还在处理，等两秒再点一次。'); return; }
     data.photos = (typeof photoIds === 'function') ? photoIds() : [];
 
-    if (!PERSON.nonce) PERSON.nonce = makeCode();
+    // 每点一次「生成贺卡码」都换一个新的随机码：一个客户一个码，互不干扰
+    PERSON.nonce = await freshCode();
     data.code = PERSON.nonce;
     PERSON.data = data;
     PERSON.block = blockOf(data);
@@ -5137,6 +5158,8 @@ function applyIncoming(d) {
   PERSON.shown = true;
   PERSON.activated = true;
   PERSON.nonce = d.code;
+  /* 收卡人模式：只看不编辑，底部的「添加照片」不出现 */
+  try { document.body.classList.add('viewer'); } catch (e) {}
   whenStageReady(function () {
     applyContent(d.name, d.age, d.wish, d.code);
     saveStore({ code: d.code, name: d.name, age: d.age, wish: d.wish, activated: true });
