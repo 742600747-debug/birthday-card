@@ -127,7 +127,7 @@
 
   /* ---------- 第 2 章：文案输入区 ---------- */
   #capWrap{
-    position:fixed;left:9%;right:9%;bottom:calc(92px + env(safe-area-inset-bottom));z-index:11;
+    position:fixed;left:4%;right:4%;bottom:calc(92px + env(safe-area-inset-bottom));z-index:11;
     text-align:center;opacity:0;transform:translateY(10px);pointer-events:none;
     transition:opacity .8s,transform .8s;
   }
@@ -136,7 +136,7 @@
     width:100%;background:transparent;border:0;border-bottom:1px solid rgba(233,201,143,.26);
     outline:none;color:#f7e5c8;text-align:center;padding:7px 6px;
     font-family:"Snell Roundhand","Apple Chancery","Segoe Script","STKaiti","KaiTi","PingFang SC","Microsoft YaHei",cursive;
-    font-size:16px;letter-spacing:.02em;
+    font-size:48px;letter-spacing:.02em;line-height:1.4;
   }
   #capIn::placeholder{color:rgba(233,201,143,.35)}
   #capTip{font-size:8.5px;letter-spacing:.26em;text-transform:uppercase;color:#7d6c52;margin-top:7px}
@@ -335,6 +335,7 @@
     .wp-hint{font-size:11px}
     #wpLater{font-size:10px}
     #wishWord{font-size:38px;bottom:calc(146px + env(safe-area-inset-bottom))}
+    #capIn{font-size:10.4vw}
     #hbWord{font-size:24px}
     #navPrev,#navNext{font-size:11px;padding:13px 7px;letter-spacing:.18em}
     .ad-card{width:min(100%,348px)}
@@ -476,7 +477,7 @@ var CONFIG = {
   name   : 'Cecilia',          // 收卡人名字（卡面和内页都会用）
   age    : 22,                 // 蛋糕顶部浮现的年龄
   wish   : '愿你这一年，像今晚的烛光一样温柔明亮；愿你悄悄许下的每个心愿，都慢慢成真。',
-  caption: '阳光正好，我们也是。',   // 第 2 章默认文案（页面上可直接改）
+  caption: '属于我们之间的回忆',   // 第 2 章默认文案（页面上可直接改）
   musicOn: true,               // 开卡时是否播放 Happy Birthday
   // 想预置照片，把图片地址写进下面数组即可（默认为空：全部用页面上的 “+ Add photos” 自己上传）
   presetPhotos: []
@@ -2673,10 +2674,12 @@ var drag = null;
 function fitCaption() {
   var el = $('#capIn');
   if (!el || !el.clientWidth) return;
-  el.style.fontSize = '16px';
-  var size = 16, guard = 0;
-  while (el.scrollWidth > el.clientWidth + 1 && size > 11 && guard < 14) {
-    size -= 0.7;
+  el.style.fontSize = '';
+  var base = parseFloat(getComputedStyle(el).fontSize) || 16;
+  var size = base, guard = 0;
+  var step = base > 28 ? 1.6 : 0.7;
+  while (el.scrollWidth > el.clientWidth + 1 && size > 11 && guard < 26) {
+    size -= step;
     el.style.fontSize = size.toFixed(1) + 'px';
     guard++;
   }
