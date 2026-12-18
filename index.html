@@ -1239,10 +1239,6 @@ function bookPageCanvas(srcCanvas, side, blank) {
       g.font = '400 34px "Songti SC","SimSun","STSong",serif';
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText('回忆待记录', W / 2, H * 0.44);
-      g.strokeStyle = 'rgba(178,138,82,.5)'; g.lineWidth = 1.4;
-      g.beginPath(); g.moveTo(W / 2 - 70, H * 0.44 + 52); g.lineTo(W / 2 + 70, H * 0.44 + 52); g.stroke();
-      g.fillStyle = 'rgba(178,138,82,.7)';
-      g.beginPath(); g.moveTo(W / 2, H * 0.44 + 74); g.lineTo(W / 2 + 6, H * 0.44 + 80); g.lineTo(W / 2, H * 0.44 + 86); g.lineTo(W / 2 - 6, H * 0.44 + 80); g.closePath(); g.fill();
     }
     g.strokeStyle = 'rgba(196,166,112,.22)'; g.lineWidth = 1.4;
     g.strokeRect(30, 34, W - 60, H - 68);
@@ -1277,14 +1273,6 @@ function bookPageCanvas(srcCanvas, side, blank) {
 
   g.strokeStyle = 'rgba(198,160,104,.55)'; g.lineWidth = 1.8;
   g.strokeRect(px - mat, py - mat, pw + mat * 2, ph + mat * 2);
-
-  var ly = py + ph + 92;
-  g.strokeStyle = 'rgba(178,138,82,.55)'; g.lineWidth = 1.6;
-  g.beginPath(); g.moveTo(W / 2 - 96, ly); g.lineTo(W / 2 + 96, ly); g.stroke();
-  g.fillStyle = 'rgba(178,138,82,.72)';
-  g.beginPath();
-  g.moveTo(W / 2, ly + 20); g.lineTo(W / 2 + 6, ly + 26); g.lineTo(W / 2, ly + 32); g.lineTo(W / 2 - 6, ly + 26);
-  g.closePath(); g.fill();
 
   g.strokeStyle = 'rgba(196,166,112,.22)'; g.lineWidth = 1.4;
   g.strokeRect(30, 34, W - 60, H - 68);
