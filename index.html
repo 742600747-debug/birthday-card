@@ -234,6 +234,17 @@
   }
   #wpHeart:hover{color:rgba(255,178,148,.8);transform:scale(1.12)}
 
+  /* 封面右下角的♥：一点就进管理模式，直接出二维码 */
+  #coverHeart{
+    position:fixed;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));
+    width:28px;height:28px;line-height:28px;text-align:center;z-index:20;
+    font-size:16px;color:rgba(233,201,143,.40);cursor:pointer;user-select:none;
+    -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+    transition:color .3s,transform .3s;
+  }
+  #coverHeart:hover,#coverHeart:active{color:rgba(255,178,148,.85);transform:scale(1.14)}
+  body.viewer #coverHeart{display:none!important}
+
   /* ---------- 管理员模式 ---------- */
   #adminPanel{
     position:fixed;inset:0;z-index:34;display:none;align-items:center;justify-content:center;
@@ -300,6 +311,7 @@
   <div id="fx"></div>
   <div id="vig"></div>
   <div id="grain"></div>
+  <div id="coverHeart" role="button" aria-label="管理模式" title="♥">♥</div>
 
   <div class="topbar">
     <div class="brand">生日快乐 <b id="brandName">CECILIA</b></div>
@@ -5205,6 +5217,10 @@ function bindWishUI() {
   });
 
   $('#wpHeart').addEventListener('click', openAdmin);
+  (function () {
+    var ch = $('#coverHeart');
+    if (ch) ch.addEventListener('click', function (e) { e.stopPropagation(); openAdmin(); });
+  })();
 
   $('#wpLater').addEventListener('click', function () {
     hideWishPanel();
