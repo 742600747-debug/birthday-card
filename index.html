@@ -796,7 +796,11 @@ var PHOTOS = [];                 // 使用者上传的照片
 var TEX = {};
 var clock = 0, lastT = 0;
 var openP = 0, cardOpen = false;
-var chaptersOn = false, chIdx = -1, chT0 = 0, chDur = [16000, 11000, 21000];
+var chaptersOn = false, chIdx = -1, chT0 = 0, chDur = [16000, 999999, 21000];
+var singleIdx = 0;               // 第 2 章正在看第几张
+var singleFlip = 1;              // 翻页进度：0→1 完成一次切换
+var singlePending = -1;          // 翻到一半要换上的那张
+var singleTouch = 0;             // 最后一次点/翻的时间（没人点就自动翻）
 var cakeT0 = 0, ageP = 0;
 var photoMeshes = [];            // 可点击放大的照片
 var cardMats = [];               // 贺卡材质（进入章节后整体淡出）
@@ -1133,6 +1137,14 @@ function buildSingleGroup() {
   rebuildSingle();
 }
 
+function singlePhotoTex(idx) {
+  var src = (PHOTOS.length && idx >= 0 && idx < PHOTOS.length) ? PHOTOS[idx].thumb : null;
+  var tex = new THREE.CanvasTexture(makePolaroidCanvas(src));
+  tex.encoding = THREE.sRGBEncoding;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
 function rebuildSingle() {
   var box = singleGroup.userData.photoGroup;
   while (box.children.length) {
@@ -1143,21 +1155,43 @@ function rebuildSingle() {
   }
   photoMeshes = photoMeshes.filter(function (m) { return m.userData.chapter !== 2; });
 
-  var src = PHOTOS.length ? PHOTOS[0].thumb : null;
-  var tex = new THREE.CanvasTexture(makePolaroidCanvas(src));
-  tex.encoding = THREE.sRGBEncoding;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  if (singleIdx < 0) singleIdx = 0;
+  if (PHOTOS.length && singleIdx > PHOTOS.length - 1) singleIdx = PHOTOS.length - 1;
 
   var mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(2.12, 2.61),
-    new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 1, depthWrite: false })
+    new THREE.MeshBasicMaterial({ map: singlePhotoTex(singleIdx), transparent: true, opacity: 1, depthWrite: false })
   );
   mesh.position.set(0, 0.4, 0.05);
-  mesh.userData = { chapter: 2, photoIndex: PHOTOS.length ? 0 : -1 };
+  mesh.userData = { chapter: 2, photoIndex: PHOTOS.length ? singleIdx : -1 };
   box.add(mesh);
   if (PHOTOS.length) photoMeshes.push(mesh);
 
   singleGroup.userData.mats = collectMats(singleGroup);
+}
+
+/* 只换贴图，不重建几何：翻页动画到一半时调用 */
+function applySinglePhoto(idx) {
+  var box = singleGroup.userData.photoGroup;
+  var m = box.children[0];
+  if (!m) return;
+  singleIdx = idx;
+  var old = m.material.map;
+  m.material.map = singlePhotoTex(idx);
+  m.material.needsUpdate = true;
+  if (old) old.dispose();
+  m.userData.photoIndex = (PHOTOS.length && idx >= 0 && idx < PHOTOS.length) ? idx : -1;
+}
+
+/* 第 2 章轻触：翻到下一张；已经是最后一张就进蛋糕 */
+function advanceSingle() {
+  singleTouch = clock;
+  if (singleFlip < 0.55) return;              // 连点太快，等这次翻完
+  var n = PHOTOS.length;
+  if (!n) { setChapter(2); return; }          // 没照片，直接去蛋糕
+  if (singleIdx >= n - 1) { setChapter(2); return; }
+  singlePending = singleIdx + 1;
+  singleFlip = 0;
 }
 
 /* ---------- 第 3 章：星空蛋糕 ---------- */
@@ -1428,6 +1462,7 @@ function setChapter(i) {
   cakeGroup.userData.target = (i === 2) ? 1 : 0;
 
   if (i === 0) replayHeart();
+  if (i === 1) { singleIdx = 0; singleFlip = 1; singlePending = -1; singleTouch = clock; rebuildSingle(); }
   if (i === 2) { cakeT0 = clock; ageP = 0; for (var k = 0; k < candles.length; k++) candles[k].lit = false; }
 
   $('#capWrap').classList.toggle('on', i === 1);
@@ -2058,6 +2093,8 @@ function clickablePhotos() {
 
 function tapAt(x, y) {
   if ($('#modal').classList.contains('on')) { closeModal(); return; }
+  // 第 2 章：单张回忆，轻触就翻到下一张，翻完最后一张进蛋糕
+  if (chaptersOn && chIdx === 1) { advanceSingle(); return; }
   var vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
   var ndc = new THREE.Vector2(
     (x / vw) * 2 - 1,
@@ -2141,9 +2178,35 @@ function tick() {
     if (g.visible) {
       for (var mi = 0; mi < g.userData.mats.length; mi++) {
         var mm = g.userData.mats[mi];
-        mm.opacity = mm.userData.base * f;
+        mm.opacity = mm.userData.base * f * (mm.userData.k == null ? 1 : mm.userData.k);
       }
     }
+  }
+
+  // 第 2 章：单张回忆，看一张点一下翻到下一张；没人点就 6 秒自动翻，翻完进蛋糕
+  if (singleGroup.userData.fade > 0.02) {
+    var pmS = singleGroup.userData.photoGroup.children[0];
+    if (singleFlip < 1) {
+      var prevFlip = singleFlip;
+      singleFlip = Math.min(1, singleFlip + dt * 2.6);
+      if (prevFlip < 0.5 && singleFlip >= 0.5 && singlePending >= 0) {
+        applySinglePhoto(singlePending);
+        singlePending = -1;
+      }
+      var fs = singleFlip;
+      var eOut = easeOut(fs < 0.5 ? fs * 2 : 1);
+      var eIn = easeOut(fs < 0.5 ? 0 : (fs - 0.5) * 2);
+      if (pmS) {
+        pmS.position.y = 0.4 + (fs < 0.5 ? eOut * 0.62 : -(1 - eIn) * 0.62);
+        pmS.rotation.z = fs < 0.5 ? eOut * 0.05 : -(1 - eIn) * 0.05;
+        pmS.userData.k = fs < 0.5 ? (1 - eOut) : eIn;
+      }
+    } else if (pmS) {
+      pmS.position.y = 0.4 + Math.sin(clock * 0.8) * 0.012;
+      pmS.rotation.z = 0;
+      pmS.userData.k = 1;
+    }
+    if (chaptersOn && chIdx === 1 && clock - singleTouch > 4.5) advanceSingle();
   }
 
   // 第 1 章：照片从四周汇聚成爱心
