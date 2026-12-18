@@ -236,11 +236,11 @@
   }
   #wpHeart:hover{color:rgba(255,178,148,.8);transform:scale(1.12)}
 
-  /* 封面右下角的♥：一点就进管理模式，直接出二维码 */
+  /* 封面右下角的♥：一点直接打开「写下祝福 → 生成贺卡码」面板 */
   #coverHeart{
     position:fixed;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));
     width:28px;height:28px;line-height:28px;text-align:center;z-index:20;
-    font-size:16px;color:rgba(233,201,143,.40);cursor:pointer;user-select:none;
+    font-size:16px;color:rgba(233,201,143,.55);cursor:pointer;user-select:none;
     -webkit-tap-highlight-color:transparent;touch-action:manipulation;
     transition:color .3s,transform .3s;
   }
@@ -5969,7 +5969,12 @@ function bindWishUI() {
   $('#wpHeart').addEventListener('click', openAdmin);
   (function () {
     var ch = $('#coverHeart');
-    if (ch) ch.addEventListener('click', function (e) { e.stopPropagation(); openAdmin(); });
+    if (ch) ch.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (PERSON.open) { openAdmin(); }
+      else if (typeof openWishPanel === 'function') { openWishPanel(); }
+      else { openAdmin(); }
+    });
   })();
 
   $('#wpLater').addEventListener('click', function () {
