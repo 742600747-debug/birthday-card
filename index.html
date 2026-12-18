@@ -259,7 +259,7 @@
 
   /* 爱心照片墙中间那句祝福 */
   #hbWord{
-    position:fixed;left:0;right:0;top:46%;transform:translateY(-50%);z-index:12;
+    position:fixed;left:0;right:0;top:51.5%;transform:translateY(-50%);z-index:12;
     text-align:center;pointer-events:none;opacity:0;
     font:600 32px/1.5 "STKaiti","KaiTi","PingFang SC",serif;
     color:rgba(255,234,200,.96);letter-spacing:.14em;
@@ -1866,7 +1866,7 @@ var CAKE2D = (function () {
       cy: top + cakeH * 0.135,
       rx: 118 * s, ry: 22 * s,
       cw: 11 * s,
-      txtSize: Math.max(26, 67 * s),
+      txtSize: Math.max(24, 60 * s),
       txtX: left + cakeW * 0.5417,
       txtY: Math.max(top - cakeH * 0.235, 96)
     };
@@ -2065,13 +2065,10 @@ var CAKE2D = (function () {
       c.globalAlpha = e;
       c.textAlign = 'center'; c.textBaseline = 'alphabetic';
       var fsz = L.txtSize;
-      c.font = '600 ' + fsz + 'px "Songti SC","STSong","SimSun",serif';
-      try { c.letterSpacing = Math.round(fsz * 0.15) + 'px'; } catch (err) {}
+      c.font = 'italic 700 ' + fsz + 'px "Microsoft YaHei","Microsoft YaHei UI","PingFang SC","Hiragino Sans GB",sans-serif';
+      try { c.letterSpacing = Math.round(fsz * 0.12) + 'px'; } catch (err) {}
       var ty = L.txtY + (1 - e) * 14;
-      c.shadowColor = 'rgba(255,196,130,0.6)'; c.shadowBlur = 26;
-      var grd = c.createLinearGradient(0, ty - fsz, 0, ty + 10);
-      grd.addColorStop(0, '#fffaf0'); grd.addColorStop(1, '#f4d9a8');
-      c.fillStyle = grd;
+      c.fillStyle = '#ffeecd';
       c.fillText('许个愿吧！', L.txtX, ty);
       c.restore();
     }
@@ -2110,7 +2107,7 @@ function setChapter(i) {
 
   if (CAKE2D) CAKE2D.setOpacity(0);
   if (i === 0) replayHeart();
-  if (i === 1) { singleIdx = 0; singleFlip = 1; singlePending = -1; singleTouch = clock; bookOpen = false; bookCoverT = 0; rebuildSingle(); }
+  if (i === 1) { singleIdx = 0; singleFlip = 1; singlePending = -1; singleTouch = clock; bookOpen = true; bookCoverT = 1; rebuildSingle(); }
   if (i === 2) {
     cakeT0 = clock; ageP = 0; cakeWishAt = -1; blowAt = -1; blowP = 0;
     for (var k = 0; k < candles.length; k++) {
@@ -2132,7 +2129,7 @@ function setChapter(i) {
   // 第 2 章底部是文案输入区，就别再叠提示字
   if (i === 1) { setHint(''); setTimeout(fitCaption, 80); }
   else if (i === 0) setHint(PHOTOS.length ? '拖动可以转动贺卡' : '添加照片，把爱心填满');
-  else if (i >= 0) setHint('拖动可以转动贺卡');
+  else if (i >= 0) setHint('');
 
   updateNav();
 }
