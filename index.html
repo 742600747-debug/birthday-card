@@ -2947,7 +2947,7 @@ function tick() {
     var t = clock - cakeT0;
     if (CAKE2D) {
       CAKE2D.setOpacity(cakeGroup.userData.fade);
-      if (cakeGroup.userData.fade > 0.02) CAKE2D.frame(t, blowP);
+      if (cakeGroup.userData.fade > 0.02) CAKE2D.frame(t, 0);
     }
     var lit = 0;
     var bd = 1 - blowP;
