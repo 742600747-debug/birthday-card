@@ -1857,9 +1857,17 @@ var CAKE2D = (function () {
     var cakeW = Math.min(W * 0.82, H * 0.52);
     var cakeH = cakeW * 1422 / 1658;
     var left = Math.round(W * 0.5 - cakeW * 0.5);
-    var bottom = Math.round(H * 0.90);
-    var top = bottom - cakeH;
     var s = cakeW / 528;
+
+    /* 文案 + 蛋糕 作为一整块，垂直居中于屏幕 */
+    var txtSz = Math.max(24, 60 * s);
+    var txtH = Math.round(txtSz * 1.0);
+    var gap = Math.round(cakeH * 0.235);
+    var blockH = txtH + gap + cakeH;
+    var blockTop = Math.round((H - blockH) * 0.5);
+    if (blockTop < 6) blockTop = 6;
+    var top = blockTop + txtH + gap;
+    var bottom = top + cakeH;
 
     var L = {
       cakeW: cakeW, cakeH: cakeH, left: left, top: top, bottom: bottom, s: s,
@@ -1867,9 +1875,9 @@ var CAKE2D = (function () {
       cy: top + cakeH * 0.135,
       rx: 118 * s, ry: 22 * s,
       cw: 11 * s,
-      txtSize: Math.max(24, 60 * s),
+      txtSize: txtSz,
       txtX: left + cakeW * 0.5417,
-      txtY: Math.max(top - cakeH * 0.235, 96)
+      txtY: blockTop + txtH
     };
 
     var R = rnd(21), i;
