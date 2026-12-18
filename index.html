@@ -4601,8 +4601,7 @@ function sbHeaders(extra) {
 }
 
 /* 存：同一个号码再点一次就覆盖（换新照片也覆盖） */
-function saveCardToSite(d, photos) {
-  if (!/^https?:/.test(location.protocol)) return Promise.resolve(false);
+function saveCardOnce(d, photos) {
   var row = [{
     code: String(d.code),
     data: { n: d.name, a: d.age, w: d.wish, i: d.code, ph: photos || [] }
@@ -4613,6 +4612,20 @@ function saveCardToSite(d, photos) {
     body: JSON.stringify(row)
   }).then(function (r) { return r.ok; })
     .catch(function () { return false; });
+}
+
+/* 存不上就自己再试两回，别一断就让客户重点 */
+function saveCardToSite(d, photos) {
+  var tries = 0;
+  return new Promise(function (resolve) {
+    (function go() {
+      tries++;
+      saveCardOnce(d, photos).then(function (ok) {
+        if (ok || tries >= 3) { resolve(ok); return; }
+        setTimeout(go, 700 * tries);
+      });
+    })();
+  });
 }
 
 /* 取：管理模式按号码取，寿星扫码也按号码取 */
