@@ -1149,44 +1149,133 @@ function makeTextSprite(text, size, color) {
 function buildCakeGroup() {
   cakeGroup = new THREE.Group();
 
-  // 金托盘
-  var plate = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.3, 1.3, 0.055, 56),
-    new THREE.MeshStandardMaterial({ color: 0xd8b483, metalness: 0.85, roughness: 0.32, emissive: 0x3a2a12, emissiveIntensity: 0.4 })
+  var goldMat = new THREE.MeshStandardMaterial({
+    color: 0xe3bd88, metalness: 0.88, roughness: 0.34, emissive: 0x3a2810, emissiveIntensity: 0.2
+  });
+  var creamMat = new THREE.MeshStandardMaterial({
+    color: 0xffeeda, emissive: 0xffc98f, emissiveIntensity: 0.12, roughness: 0.68, metalness: 0.04
+  });
+
+  // 桌面上的柔和投影，蛋糕才像真的放在桌上
+  var cast = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.7, 2.8),
+    new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0x120a1a, transparent: true, opacity: 0.6, depthWrite: false })
   );
-  plate.position.y = -0.98;
+  cast.rotation.x = -Math.PI / 2;
+  cast.position.y = -1.045;
+  cast.renderOrder = -1;
+  cakeGroup.add(cast);
+
+  // 金托盘：盘面 + 外沿 + 内圈垫纸 + 盘沿一圈金珠
+  var plate = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.24, 0.06, 64), goldMat);
+  plate.position.y = -0.985;
   cakeGroup.add(plate);
 
-  // 四层紫色星空蛋糕
+  var rim = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.036, 10, 64), goldMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = -0.952;
+  cakeGroup.add(rim);
+
+  var doily = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.15, 1.15, 0.014, 64),
+    new THREE.MeshStandardMaterial({ color: 0xfff7ed, emissive: 0x6b4a2a, emissiveIntensity: 0.14, roughness: 0.9 })
+  );
+  doily.position.y = -0.948;
+  cakeGroup.add(doily);
+
+  // 蛋糕背后一层很淡的暖光，把主体从黑底里托起来
+  var warmHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: TEX.glow, color: 0xff9a5a, transparent: true, opacity: 0.16,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  warmHalo.scale.set(3.8, 3.8, 1);
+  warmHalo.position.set(0, 0.15, -0.9);
+  cakeGroup.add(warmHalo);
+
+  var beadGeo = new THREE.SphereGeometry(0.028, 8, 6);
+  for (var b = 0; b < 20; b++) {
+    var ba = Math.PI * 2 * b / 20;
+    var bead = new THREE.Mesh(beadGeo, goldMat);
+    bead.position.set(Math.cos(ba) * 1.3, -0.936, Math.sin(ba) * 1.3);
+    cakeGroup.add(bead);
+  }
+
+  // 四层紫色星空蛋糕（每层加奶油盖、奶油垂滴、层间金线）
   var tiers = [
     { rt: 1.02, rb: 1.06, h: 0.34, y: -0.79, col: 0x9a72d8 },
     { rt: 0.84, rb: 0.87, h: 0.32, y: -0.46, col: 0xa87ee0 },
     { rt: 0.66, rb: 0.69, h: 0.30, y: -0.15, col: 0x8f63cf },
     { rt: 0.49, rb: 0.52, h: 0.28, y: 0.14, col: 0xb08ce6 }
   ];
+  // 奶油垂滴的形状：上细下圆的水滴，靠缩放拉出不同长度
+  var dripPts = [
+    new THREE.Vector2(0.006, 1.0),
+    new THREE.Vector2(0.011, 0.78),
+    new THREE.Vector2(0.018, 0.54),
+    new THREE.Vector2(0.024, 0.34),
+    new THREE.Vector2(0.026, 0.21),
+    new THREE.Vector2(0.023, 0.11),
+    new THREE.Vector2(0.015, 0.04),
+    new THREE.Vector2(0.0, 0.0)
+  ];
+  var dripGeo = new THREE.LatheGeometry(dripPts, 12);
   for (var i = 0; i < tiers.length; i++) {
     var t = tiers[i];
     var m = new THREE.Mesh(
-      new THREE.CylinderGeometry(t.rt, t.rb, t.h, 56),
+      new THREE.CylinderGeometry(t.rt, t.rb, t.h, 64),
       new THREE.MeshStandardMaterial({
         color: t.col, map: TEX.starry, emissive: 0x4a1b6e, emissiveMap: TEX.starry,
-        emissiveIntensity: 0.85, roughness: 0.52, metalness: 0.4
+        emissiveIntensity: 0.95, roughness: 0.44, metalness: 0.42
       })
     );
     m.position.y = t.y;
     cakeGroup.add(m);
 
-    // 每层顶边的奶油/糖霜圈
-    var ring = new THREE.Mesh(
-      new THREE.TorusGeometry(t.rt, 0.028, 8, 56),
-      new THREE.MeshStandardMaterial({ color: 0xffe9cf, emissive: 0xffcf94, emissiveIntensity: 0.35, roughness: 0.45, metalness: 0.15 })
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = t.y + t.h / 2;
-    cakeGroup.add(ring);
+    var topY = t.y + t.h / 2;
+
+    // 顶面奶油层，略宽出一点，像刚抹匀的一层
+    var cap = new THREE.Mesh(new THREE.CylinderGeometry(t.rt * 1.025, t.rt * 1.035, 0.058, 64), creamMat);
+    cap.position.y = topY + 0.014;
+    cakeGroup.add(cap);
+
+    // 奶油垂滴：从奶油盖下沿垂下来，长短不一才自然
+    var dn = 12, dr = t.rt * 1.002;
+    var capBottom = topY - 0.016;
+    for (var d = 0; d < dn; d++) {
+      var da = Math.PI * 2 * d / dn + i * 0.22;
+      var len = 0.07 + ((Math.sin(d * 2.3 + i * 1.7) + 1) / 2) * 0.09;
+      var drop = new THREE.Mesh(dripGeo, creamMat);
+      drop.position.set(Math.cos(da) * dr, capBottom - len, Math.sin(da) * dr);
+      drop.scale.set(1, len, 1);
+      cakeGroup.add(drop);
+    }
+
+    // 层间一道细金线
+    var line = new THREE.Mesh(new THREE.TorusGeometry(t.rb * 1.008, 0.013, 8, 64), goldMat);
+    line.rotation.x = Math.PI / 2;
+    line.position.y = t.y - t.h / 2 + 0.016;
+    cakeGroup.add(line);
+
+    // 每层顶面上的彩色糖粒
+    var scols = [0xffd166, 0xff9fb0, 0x8fe3c7, 0xa9c8ff, 0xfff3c8];
+    var sn2 = i === 3 ? 16 : (i === 2 ? 14 : 12);
+    for (var q = 0; q < sn2; q++) {
+      var qa = rand(0, Math.PI * 2);
+      var qr = rand(t.rt * 0.16, t.rt * 0.92);
+      var grain = new THREE.Mesh(
+        new THREE.BoxGeometry(0.042, 0.014, 0.014),
+        new THREE.MeshStandardMaterial({
+          color: scols[(q + i) % scols.length], emissive: 0x2a1c08,
+          emissiveIntensity: 0.35, roughness: 0.45, metalness: 0.25
+        })
+      );
+      grain.position.set(Math.cos(qa) * qr, topY + 0.056, Math.sin(qa) * qr);
+      grain.rotation.set(rand(0, 3.14), rand(0, 6.28), rand(0, 3.14));
+      cakeGroup.add(grain);
+    }
   }
 
-  // 小星星点缀在蛋糕周围
+  // 蛋糕周围的漂浮小星
   var sn = 90, spos = new Float32Array(sn * 3);
   for (var s = 0; s < sn; s++) {
     var a = rand(0, Math.PI * 2), r = rand(1.1, 1.9);
@@ -1201,26 +1290,48 @@ function buildCakeGroup() {
     blending: THREE.AdditiveBlending, depthWrite: false
   })));
 
-  // 蜡烛（8 根，初始全灭）
+  // 灯塔顶面外圈挤一圈奶油花，顶上就不空了
+  var dotGeo = new THREE.SphereGeometry(0.036, 10, 8);
+  for (var f = 0; f < 14; f++) {
+    var fa = Math.PI * 2 * f / 14 + 0.11;
+    var dot = new THREE.Mesh(dotGeo, creamMat);
+    dot.position.set(Math.cos(fa) * 0.452, 0.352, Math.sin(fa) * 0.452);
+    dot.scale.set(1, 0.8, 1);
+    cakeGroup.add(dot);
+  }
+
+  // 蜡烛（7 根，初始全灭）：蜡烛体 + 烛芯 + 金色烛座
   var candleTopY = tiers[3].y + tiers[3].h / 2;
   var candleR = 0.33, cn = 7;
+  var wickMat = new THREE.MeshStandardMaterial({ color: 0x2a1a12, roughness: 0.9 });
+  var holderGeo = new THREE.TorusGeometry(0.033, 0.009, 8, 20);
   for (var k = 0; k < cn; k++) {
     var ang = Math.PI * 2 * k / cn + 0.2;
     var cx = Math.cos(ang) * candleR, cz = Math.sin(ang) * candleR;
+
+    var holder = new THREE.Mesh(holderGeo, goldMat);
+    holder.rotation.x = Math.PI / 2;
+    holder.position.set(cx, candleTopY + 0.055, cz);
+    cakeGroup.add(holder);
+
     var body = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.019, 0.022, 0.2, 10),
+      new THREE.CylinderGeometry(0.019, 0.022, 0.2, 12),
       new THREE.MeshStandardMaterial({
-        color: k % 2 ? 0xffe6ee : 0xfff2cf, emissive: 0x8a5a30, emissiveIntensity: 0.15, roughness: 0.6
+        color: k % 2 ? 0xffe6ee : 0xfff2cf, emissive: 0x8a5a30, emissiveIntensity: 0.18, roughness: 0.52, metalness: 0.05
       })
     );
     body.position.set(cx, candleTopY + 0.1, cz);
     cakeGroup.add(body);
 
+    var wick = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.03, 6), wickMat);
+    wick.position.set(cx, candleTopY + 0.212, cz);
+    cakeGroup.add(wick);
+
     var flame = new THREE.Sprite(new THREE.SpriteMaterial({
       map: TEX.flame, color: 0xffc879, transparent: true, opacity: 0.95,
       blending: THREE.AdditiveBlending, depthWrite: false
     }));
-    flame.position.set(cx, candleTopY + 0.235, cz);
+    flame.position.set(cx, candleTopY + 0.245, cz);
     flame.scale.set(0.001, 0.001, 1);
     flame.userData.seed = rand(0, 6.28);
     cakeGroup.add(flame);
@@ -1237,10 +1348,15 @@ function buildCakeGroup() {
     candles.push({ flame: flame, halo: halo, lit: false });
   }
 
-  // 烛光
+  // 烛光（主光，动画里会跟着点亮的根数变亮）
   cakeLight = new THREE.PointLight(0xffb266, 0.2, 12, 2);
   cakeLight.position.set(0, candleTopY + 0.45, 0.5);
   cakeGroup.add(cakeLight);
+
+  // 侧前方一点补光，让奶油和盘子的质感显出来
+  var fillLight = new THREE.PointLight(0xff9a5c, 0.15, 8, 2);
+  fillLight.position.set(0.9, -0.15, 1.5);
+  cakeGroup.add(fillLight);
 
   // 年龄数字
   ageSprite = makeTextSprite(String(CONFIG.age), 300, '#ffe7bd');
@@ -5218,6 +5334,7 @@ function bootPersonal() {
   } else if (mk) {
     // 扫码进来：先把默认名字擦掉（免得闪一下别人的名字），再按码去网站取回内容
     blankBrand();
+    try { document.body.classList.add('viewer'); } catch (e) {}
     loadCardFromSite(mk[1]).then(applyIncoming);
   } else if (fromHash && fromHash.ok) {
     applyIncoming(fromHash);
