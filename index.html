@@ -4687,20 +4687,27 @@ var CARD_FILE_MAX = 1100;        // 打包进文件时照片的最长边
 function photoFileUrls() {
   var jobs = (typeof PHOTOS !== 'undefined' ? PHOTOS : []).map(function (p) {
     return new Promise(function (res) {
+      var src = String((p && p.full) || '');
+      if (!src) { res(''); return; }
       var img = new Image();
-      img.crossOrigin = 'anonymous';
+      /* 只有网上的图才需要 CORS；本地选的图是 blob:，加了 crossorigin 反而读不出来 */
+      if (/^https?:/i.test(src)) img.crossOrigin = 'anonymous';
+      var done = false;
+      function fin(v) { if (!done) { done = true; res(v); } }
+      var to = setTimeout(function () { fin(''); }, 15000);
       img.onload = function () {
+        clearTimeout(to);
         try {
           var k = Math.min(1, CARD_FILE_MAX / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
           var w = Math.max(1, Math.round((img.naturalWidth || 1) * k));
           var h = Math.max(1, Math.round((img.naturalHeight || 1) * k));
           var c = makeCanvas(w, h);
           c.getContext('2d').drawImage(img, 0, 0, w, h);
-          res(c.toDataURL('image/jpeg', 0.8));
-        } catch (e) { res(''); }
+          fin(c.toDataURL('image/jpeg', 0.8));
+        } catch (e) { fin(''); }
       };
-      img.onerror = function () { res(''); };
-      img.src = p.full;
+      img.onerror = function () { clearTimeout(to); fin(''); };
+      img.src = src;
     });
   });
   return Promise.all(jobs).then(function (arr) { return arr.filter(Boolean); });
@@ -4937,6 +4944,11 @@ function bindWishUI() {
     try { make.disabled = false; } catch (e) {}
 
     if (ok) {
+      if (typeof PHOTOS !== 'undefined' && PHOTOS.length > ph.length) {
+        setWpMsg('贺卡码 ' + fmtCode(PERSON.nonce) + ' 已生成，但有 ' + (PHOTOS.length - ph.length)
+          + ' 张照片没读出来 —— 再点一次「生成贺卡码」补上就行。');
+        return;
+      }
       wpHint('把这 8 位数字发给我就行 —— 不用发照片，也不用发文件。');
       setWpMsg('贺卡码 ' + fmtCode(PERSON.nonce) + ' 已生成 · 含 ' + ph.length + ' 张照片', true);
     } else {
