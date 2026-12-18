@@ -137,7 +137,6 @@
   }
   #capIn::placeholder{color:rgba(233,201,143,.35)}
   #capTip{font-size:8.5px;letter-spacing:.26em;text-transform:uppercase;color:#7d6c52;margin-top:7px}
-
   /* ---------- 点击照片放大的弹窗 ---------- */
   #modal{
     position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
@@ -286,7 +285,6 @@
 
   <div id="capWrap">
     <input id="capIn" type="text" maxlength="90" placeholder="在这里写一句话…" autocomplete="off" spellcheck="false">
-    <div id="capTip">输入即可修改文案</div>
   </div>
 
   <div id="dots"><i data-i="0"></i><i data-i="1"></i><i data-i="2"></i></div>
@@ -1604,6 +1602,7 @@ function feedGesture(kind) {
    ================================================================ */
 var Music = (function () {
   var ctx = null, master = null, playing = false, timer = null, enabled = CONFIG.musicOn;
+  var voices = [];                 // 当前这首曲子里排队的音，关的时候要一起掐掉
   var BPM = 104, beat = 60 / BPM;
   var SONG = [
     [67, .75], [67, .25], [69, 1], [67, 1], [72, 1], [71, 2],
@@ -1641,6 +1640,23 @@ var Music = (function () {
     g.gain.exponentialRampToValueAtTime(0.0005, at + hold);
     o1.start(at); o1.stop(at + hold + 0.3);
     o2.start(at); o2.stop(at + hold + 0.3);
+    voices.push({ o1: o1, o2: o2, g: g });
+  }
+
+  /* 立刻掐掉这一首曲子所有已排期的音，避免和下一首叠在一起 */
+  function killVoices(soft) {
+    if (!ctx) { voices = []; return; }
+    var now = ctx.currentTime, k = soft ? 0.08 : 0.02;
+    for (var i = 0; i < voices.length; i++) {
+      var v = voices[i];
+      try {
+        v.g.gain.cancelScheduledValues(now);
+        v.g.gain.setTargetAtTime(0.0001, now, k);
+        v.o1.stop(now + k * 6);
+        v.o2.stop(now + k * 6);
+      } catch (e) {}
+    }
+    voices = [];
   }
 
   function schedule() {
@@ -1651,14 +1667,18 @@ var Music = (function () {
       cursor += SONG[i][1];
     }
     var total = cursor * beat + 1.6;
+    if (timer) { clearTimeout(timer); timer = null; }
     timer = setTimeout(function () { if (playing) schedule(); }, total * 1000);
   }
 
   function start() {
     if (!enabled) return;
+    if (document.hidden) return;                       // 切到别的标签页就别放了，免得几首一起响
     if (!ensure()) return;
     if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
     if (playing) return;
+    if (timer) { clearTimeout(timer); timer = null; }
+    killVoices(false);                                 // 保险：上一首的余音先清干净
     playing = true;
     master.gain.cancelScheduledValues(ctx.currentTime);
     master.gain.setValueAtTime(0.0001, ctx.currentTime);
@@ -1668,12 +1688,13 @@ var Music = (function () {
 
   function fadeOut() {
     if (timer) { clearTimeout(timer); timer = null; }
-    if (!playing) return;
+    if (!playing) { killVoices(true); return; }
     playing = false;
     if (ctx && master) {
       master.gain.cancelScheduledValues(ctx.currentTime);
       master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.3);
     }
+    killVoices(true);
   }
 
   return {
@@ -1914,9 +1935,9 @@ function tick() {
   if (cardOpen && !prevOpen) { openAt = clock; confettiFired = false; }
   prevOpen = cardOpen;
 
-  // 封面翻开
-  openP = lerp(openP, cardOpen ? 1 : 0, Math.min(1, dt * 3.0));
-  coverPivot.rotation.x = openP * 2.06;
+  // 封面翻开：铰链在顶边，下边缘朝观众这边抬起来、往上翻过顶（像翻书页）
+  openP = lerp(openP, cardOpen ? 1 : 0, Math.min(1, dt * 2.6));
+  coverPivot.rotation.x = -openP * 2.5;
   cardRoot.position.y = Math.sin(clock * 0.9) * 0.025 * (1 - openP);
 
   // 彩带
@@ -2123,6 +2144,12 @@ loadScriptChain(THREE_URLS).then(function () {
    这样即使是用手掌开卡（不算用户手势），点一下屏幕也能听到音乐 */
 ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
   window.addEventListener(ev, function () { if (cardOpen && CONFIG.musicOn) Music.start(); }, { passive: true });
+});
+
+/* 同一时间只允许一处出声：切到别的页面/标签就停，切回来再接着放 */
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) Music.fadeOut();
+  else if (cardOpen && CONFIG.musicOn) Music.start();
 });
 
 /* 调试用（不影响正常交互） */window.__hb = {
