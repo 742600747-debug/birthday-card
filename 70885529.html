@@ -1,0 +1,5215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050403">
+<title>Cecilia，生日快乐</title>
+<style>
+  /* ============================================================
+     3D 生日贺卡 · 单文件版
+     - three.js / WebGL 负责 3D 卡片、照片爱心、生日蛋糕
+     - MediaPipe Hands 负责“张开手掌开卡 / 握拳合卡”
+     - 所有照片由使用者在页面上自己上传，页面不内置、不生成人像
+     ============================================================ */
+  :root{
+    --gold:#e9c98f; --gold-dim:#a9885a; --amber:#ffb970; --ink:#060504;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{
+    height:100%; margin:0; background:#050403; color:#f2e4cd; overflow:hidden;
+    font-family:"Helvetica Neue",Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+    overscroll-behavior:none;
+  }
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  #gl.dragging{cursor:grabbing}
+
+  /* 烛火般的微弱呼吸光 + 电影感暗角 */
+  #fx{
+    position:fixed;inset:0;z-index:2;pointer-events:none;mix-blend-mode:screen;
+    background:
+      radial-gradient(56% 38% at 50% 62%, rgba(255,178,98,.15), rgba(255,140,60,.045) 46%, transparent 74%),
+      radial-gradient(80% 60% at 50% 46%, rgba(255,214,150,.06), transparent 70%);
+    animation:candle 6.6s ease-in-out infinite;
+  }
+  @keyframes candle{
+    0%,100%{opacity:.55}
+    16%{opacity:.72}
+    30%{opacity:.58}
+    46%{opacity:.84}
+    62%{opacity:.64}
+    78%{opacity:.9}
+  }
+  #vig{position:fixed;inset:0;z-index:3;pointer-events:none;box-shadow:inset 0 0 16vmax rgba(0,0,0,.9)}
+  #grain{
+    position:fixed;inset:0;z-index:4;pointer-events:none;opacity:.035;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/></filter><rect width='140' height='140' filter='url(%23n)'/></svg>");
+    background-size:140px 140px;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{
+    position:fixed;top:0;left:0;right:0;z-index:12;display:flex;align-items:center;justify-content:space-between;
+    padding:calc(11px + env(safe-area-inset-top)) 16px 10px;pointer-events:none;
+  }
+  .brand{font-size:9px;letter-spacing:.26em;text-transform:uppercase;color:#c8a97c;opacity:.9;white-space:nowrap;max-width:52vw;overflow:hidden;text-overflow:ellipsis}
+  .brand b{color:#f5dfb8;font-weight:600;letter-spacing:.3em}
+  .tools{display:flex;gap:7px;pointer-events:auto}
+  .pill{
+    appearance:none;cursor:pointer;font:inherit;font-size:9px;letter-spacing:.14em;text-transform:uppercase;
+    color:#e3cda6;border:1px solid rgba(233,201,143,.26);border-radius:999px;padding:6px 9px;
+    background:rgba(28,20,12,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    transition:color .3s,border-color .3s,background .3s;white-space:nowrap;
+  }
+  .pill:hover{color:#fff0d4;border-color:rgba(233,201,143,.5)}
+  .pill[data-on="1"]{color:#2a1a0a;background:linear-gradient(180deg,#f0d3a0,#c9a670);border-color:#e9c98f}
+
+  /* ---------- 摄像头小窗（只留手感提示，不显示任何读数） ---------- */
+  #camPanel{
+    position:fixed;left:14px;top:calc(50px + env(safe-area-inset-top));z-index:12;width:152px;
+    border-radius:12px;overflow:hidden;border:1px solid rgba(233,201,143,.2);
+    background:rgba(12,9,6,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    opacity:0;transform:translateY(-8px);transition:opacity .5s,transform .5s;pointer-events:none;
+    box-shadow:0 10px 30px rgba(0,0,0,.5);
+  }
+  #camPanel.on{opacity:1;transform:none}
+  #camPanel.fail #cam{display:none}
+  #camPanel.fail #camState{padding-top:12px}
+  #camPanel.mini #cam{display:none}
+  #camPanel.mini #camState{padding-top:9px}
+  #cam{width:152px;height:104px;object-fit:cover;display:block;transform:scaleX(-1);background:#0b0906}
+  #camState{
+    font-size:9px;line-height:1.5;letter-spacing:.08em;color:#d8c29c;padding:6px 6px 5px;text-align:center;
+    display:flex;align-items:center;justify-content:center;gap:5px;min-height:28px;
+  }
+  .dot{width:5px;height:5px;border-radius:50%;background:#6d5f4b;flex:none;transition:background .2s,box-shadow .2s}
+  .dot.live{background:#ffc178;box-shadow:0 0 9px rgba(255,170,90,.9)}
+
+  /* ---------- 提示文字 ---------- */
+  #hint{
+    position:fixed;left:0;right:0;bottom:calc(70px + env(safe-area-inset-bottom));z-index:11;
+    text-align:center;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#c2ab88;
+    padding:0 24px;opacity:0;transition:opacity .7s;pointer-events:none;
+    text-shadow:0 0 16px rgba(0,0,0,.95);
+  }
+  #hint.on{opacity:.92}
+
+  /* ---------- 章节圆点 ---------- */
+  #dots{
+    position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));
+    z-index:12;display:flex;gap:11px;opacity:0;transition:opacity .7s;pointer-events:auto;
+  }
+  #dots.on{opacity:1}
+  #dots i{
+    width:5px;height:5px;border-radius:50%;background:rgba(233,201,143,.28);cursor:pointer;
+    transition:background .4s,transform .4s,box-shadow .4s;
+  }
+  #dots i.on{background:var(--gold);transform:scale(1.3);box-shadow:0 0 10px rgba(255,190,120,.85)}
+
+  /* ---------- 上传入口 ---------- */
+  #dock{
+    position:fixed;left:14px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:12;
+    display:flex;align-items:center;gap:9px;opacity:0;transition:opacity .6s;pointer-events:none;
+  }
+  #dock.on{opacity:1;pointer-events:auto}
+  .up{
+    font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:#f3dcb6;cursor:pointer;
+    border:1px solid rgba(233,201,143,.38);border-radius:999px;padding:8px 13px;
+    background:linear-gradient(180deg,rgba(62,44,26,.72),rgba(22,15,9,.72));
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:border-color .3s,color .3s;
+  }
+  .up:hover{border-color:rgba(233,201,143,.7);color:#fff1d6}
+  #dockCount{font-size:9px;letter-spacing:.12em;color:#93805f}
+  input[type=file]{display:none}
+
+  /* ---------- 第 2 章：文案输入区 ---------- */
+  #capWrap{
+    position:fixed;left:9%;right:9%;bottom:calc(92px + env(safe-area-inset-bottom));z-index:11;
+    text-align:center;opacity:0;transform:translateY(10px);pointer-events:none;
+    transition:opacity .8s,transform .8s;
+  }
+  #capWrap.on{opacity:1;transform:none;pointer-events:auto}
+  #capIn{
+    width:100%;background:transparent;border:0;border-bottom:1px solid rgba(233,201,143,.26);
+    outline:none;color:#f7e5c8;text-align:center;padding:7px 6px;
+    font-family:"Snell Roundhand","Apple Chancery","Segoe Script","STKaiti","KaiTi","PingFang SC","Microsoft YaHei",cursive;
+    font-size:16px;letter-spacing:.02em;
+  }
+  #capIn::placeholder{color:rgba(233,201,143,.35)}
+  #capTip{font-size:8.5px;letter-spacing:.26em;text-transform:uppercase;color:#7d6c52;margin-top:7px}
+
+  /* ---------- 点击照片放大的弹窗 ---------- */
+  #modal{
+    position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
+    background:rgba(3,2,1,.88);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);
+  }
+  #modal.on{display:flex;animation:fadeIn .28s ease both}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  #mBox{max-width:94vw;text-align:center;animation:pop .34s cubic-bezier(.2,.9,.25,1) both}
+  @keyframes pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}
+  #mImg{
+    max-width:92vw;max-height:74vh;display:block;margin:0 auto;object-fit:contain;border-radius:4px;
+    box-shadow:0 0 0 9px rgba(255,253,247,.96),0 26px 80px rgba(0,0,0,.85);
+  }
+  #mCap{margin-top:16px;font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:#9a8563}
+  #mX{
+    position:fixed;top:calc(16px + env(safe-area-inset-top));right:18px;font-size:22px;color:#d9c3a0;
+    cursor:pointer;line-height:1;opacity:.7;
+  }
+
+  /* ---------- 载入层 ---------- */
+  #loader{
+    position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:20px;background:#050403;transition:opacity .9s;
+  }
+  #loader.off{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .8s,visibility 0s .8s}
+  .sp{width:24px;height:24px;border-radius:50%;border:1px solid rgba(233,201,143,.22);border-top-color:#e9c98f;animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #loaderTxt{font-size:9.5px;letter-spacing:.4em;text-transform:uppercase;color:#8b785c;margin:0;text-align:center;padding:0 30px;line-height:1.8}
+
+  @media (max-height:520px){
+    #hint{bottom:calc(52px + env(safe-area-inset-bottom))}
+    #capWrap{bottom:calc(70px + env(safe-area-inset-bottom))}
+  }
+  /* ============ 第 4 屏：写祝福 → 生成序列 → 授权激活 ============ */
+  #wishPanel{
+    position:fixed;inset:0;z-index:22;display:none;align-items:center;justify-content:center;
+    padding:20px 16px calc(20px + env(safe-area-inset-bottom));
+    background:radial-gradient(ellipse at 50% 14%, rgba(58,33,17,.62), rgba(4,3,2,.93) 62%);
+    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  }
+  #wishPanel.on{display:flex;animation:fadeIn .5s ease both}
+  .wp-card{
+    position:relative;width:min(100%,348px);max-height:100%;overflow:auto;box-sizing:border-box;
+    border-radius:18px;padding:19px 17px 26px;
+    border:1px solid rgba(233,201,143,.22);background:rgba(14,10,8,.88);
+    box-shadow:0 24px 60px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,225,180,.05);
+  }
+  .wp-k{font-size:8.5px;letter-spacing:.4em;color:#8d7857;text-align:center;margin:0 0 9px}
+  .wp-h{
+    font:italic 24px/1.25 "Snell Roundhand","Apple Chancery","Segoe Script","STKaiti","KaiTi","PingFang SC",cursive;
+    color:#f8e7c6;text-align:center;margin:0 0 6px;
+  }
+  .wp-sub{font-size:10.5px;line-height:1.75;color:#a08d6e;text-align:center;margin:0 0 15px}
+  .wp-f{display:block;margin:0 0 10px}
+  .wp-f span{display:block;font-size:8.5px;letter-spacing:.26em;text-transform:uppercase;color:#8d7857;margin:0 0 5px}
+  .wp-f input,.wp-f textarea{
+    width:100%;box-sizing:border-box;border-radius:9px;padding:9px 11px;resize:none;outline:none;
+    background:rgba(255,244,226,.045);border:1px solid rgba(233,201,143,.2);
+    color:#f7e5c8;font:13px/1.55 -apple-system,'Segoe UI',sans-serif;
+  }
+  .wp-f textarea{min-height:100px;line-height:1.6}
+  .wp-f input:focus,.wp-f textarea:focus{border-color:rgba(240,196,122,.55);background:rgba(255,244,226,.07)}
+  .wp-go{
+    width:100%;margin-top:2px;padding:11px;border-radius:10px;cursor:pointer;border:0;
+    background:linear-gradient(180deg,#f3cd92,#dcae6b);color:#3a2510;
+    font:600 11px/1 -apple-system,'Segoe UI',sans-serif;letter-spacing:.2em;text-transform:uppercase;
+  }
+  .wp-go:active{transform:translateY(1px)}
+  .wp-go.ghost{background:transparent;border:1px solid rgba(233,201,143,.34);color:#e6cfa8;font-weight:500}
+  .wp-code{
+    margin-top:12px;padding:12px;border-radius:12px;text-align:center;
+    border:1px dashed rgba(233,201,143,.34);background:rgba(255,220,160,.05);
+  }
+  .wp-lbl{font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:#9a8562;margin:0 0 7px}
+  .wp-serial{font:600 18px/1 ui-monospace,Consolas,monospace;letter-spacing:.13em;color:#ffe3b5;margin:0 0 10px}
+  .wp-mini{
+    display:inline-block;cursor:pointer;border-radius:7px;padding:5px 12px;text-decoration:none;
+    background:rgba(240,196,122,.14);border:1px solid rgba(233,201,143,.3);
+    color:#f0d9b0;font:9px/1 -apple-system,'Segoe UI',sans-serif;letter-spacing:.16em;text-transform:uppercase;
+  }
+  .wp-act{margin-top:14px;padding-top:13px;border-top:1px solid rgba(233,201,143,.14)}
+  .wp-msg{font-size:10px;line-height:1.65;text-align:center;color:#c9a279;margin:8px 0 0;min-height:13px}
+  .wp-msg.ok{color:#8fd7a8}
+  #wpLater{
+    position:absolute;left:12px;bottom:8px;font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;
+    color:rgba(233,201,143,.34);cursor:pointer;user-select:none;transition:color .3s;
+  }
+  #wpLater:hover{color:rgba(240,212,166,.8)}
+  #wpHeart{
+    position:absolute;right:9px;bottom:6px;width:24px;height:24px;line-height:24px;text-align:center;
+    font-size:13px;color:rgba(233,201,143,.34);cursor:pointer;user-select:none;
+    transition:color .3s,transform .3s;
+  }
+  #wpHeart:hover{color:rgba(255,178,148,.8);transform:scale(1.12)}
+
+  /* ---------- 管理员模式 ---------- */
+  #adminPanel{
+    position:fixed;inset:0;z-index:34;display:none;align-items:center;justify-content:center;
+    padding:18px 16px;background:rgba(3,2,1,.9);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  }
+  #adminPanel.on{display:flex;animation:fadeIn .3s ease both}
+  .ad-card{
+    position:relative;width:min(100%,336px);max-height:100%;overflow:auto;box-sizing:border-box;
+    border-radius:16px;padding:18px 16px 20px;text-align:center;
+    border:1px solid rgba(233,201,143,.22);background:rgba(14,10,8,.95);
+    box-shadow:0 24px 60px rgba(0,0,0,.7);
+  }
+  .ad-card h3{
+    font:italic 20px/1.3 "Snell Roundhand","Apple Chancery","Segoe Script","STKaiti","KaiTi","PingFang SC",cursive;
+    color:#f8e7c6;margin:0 0 5px;
+  }
+  .ad-card > div > p{font-size:10px;line-height:1.7;color:#a08d6e;margin:0 0 12px}
+  #adClose{
+    position:absolute;right:10px;top:8px;width:22px;height:22px;line-height:22px;cursor:pointer;
+    color:#7d6c52;font-size:12px;
+  }
+  #adClose:hover{color:#e6cfa8}
+  #adQR{margin:10px 0 4px}
+  #adQR img{width:min(100%,300px);height:auto;border-radius:8px;background:#fff;padding:6px}
+  .wp-hint{font-size:9px;line-height:1.6;color:#8a7758;margin:7px 0 0}
+  .ad-prev{font-size:9.5px;line-height:1.6;color:#c9a279;margin:0 0 10px;min-height:12px}
+  #adSave{margin-left:6px}
+</style>
+<script>window.__CARD__={"n":"Cecilia","a":22,"w":"愿你这一年，像今晚的烛光一样温柔明亮；愿你悄悄许下的每个心愿，都慢慢成真。","i":"70885529","ph":["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCABQADUDASIAAhEBAxEB/8QAHAAAAQUBAQEAAAAAAAAAAAAABQADBAYHAgEI/8QANRAAAQMCBAMFBQgDAAAAAAAAAQACAwQRBQYSIRMUQSIxUVJhB3GBobEVIyQyMzRCRJHB0f/EABkBAAIDAQAAAAAAAAAAAAAAAAEDAAIEBf/EACARAAICAQQDAQAAAAAAAAAAAAABAgMRBBIhMQUiMkH/2gAMAwEAAhEDEQA/APqBeJLiSQMbcqSltJGO49XiiOrGl5jDTrAv8Ey+tdY2G4Nkl3RHKiTCC5cgv2wZGXjI1+RFIZxNEwkaHkflPeFaF0Z9EsolWss7KS8JSTBJIVezY6pj5aalYX8E6yAe8ddkfuh+Im0kPrcJV/wx+neJopkWc6R9fy75GMfw99+t1DZnjCizEvx8IdBIWkF/oEbxTKOCYlLxaqgh4vnYLO+Sj4dkbLuH1XMw4ZTcYdnUW3t/lc/LydPdAoOBZjxCvq6JlBQVJaSWvkkjLBbxutPw6SofVUYqdIfe9gfRP1VTFDHZlhbwUTBJH1mJcdlzTxAt1nxPRXrh7IXfYpVssxKS4JSXSOSSNSD5mq2UlEyQjfiCxuil0EziL4I8+R4cpsU+GGM3B5QLgx9k2wLdXvTeIYoyOJ0pkAaqtftdPeo+IzmSLRxNejr4hCfjlnhj1rH+oNYNXRZgxvkBJIIgwyyEC1wLbfNaDDHHBCyKFgZEwWAHRZn7NyDmaXSP6z/qFpbyi6VW8ITKxz7ESkmHHdJAqTroTmrfAqn0sfmiWtAs7VsVFlevlmk0AMDR6kkWCtDtAKK5jDEQJHAkHcDuTVVJTchR00EDNcQ0yTgduU9SVApKioq5auKG7GwPDT95uLgHqmnTiMbvnmPXcBb3BNplM4Dfs0eDmWcMBDWUxvf3haa8rMfZ6I4MbDxIC6SN4P1/0tIcVlv+y66E47pLi6SQEk6lQc/1HO4xR0Un7KjHNTjo9/8AAfDvV41qhZwY84zKx5s2SNmj3dfon0L3A+isYOx8cNXU2Jmqpy8nwCnsq4IadmuJlyPRevHApNEe10zT0+HvhfJNUBkzBpFPwv1Dfvv6La3gULDKgUtRTTw7OZIzf4rVnvWMg2p2C9+39Fe8q47z0fKVBvUxjZ/nH/VmvhnktBlpukuGnZJZBh//2Q=="]};window.__CARD__.x=1;</script></head>
+<body>
+  <canvas id="gl"></canvas>
+  <div id="fx"></div>
+  <div id="vig"></div>
+  <div id="grain"></div>
+
+  <div class="topbar">
+    <div class="brand">生日快乐 <b id="brandName">CECILIA</b></div>
+    <div class="tools">
+      <button class="pill" id="btnSound" type="button">音乐</button>
+      <button class="pill" id="btnCam" type="button">手势</button>
+    </div>
+  </div>
+
+  <div id="camPanel">
+    <video id="cam" playsinline autoplay muted loop></video>
+    <div id="camState"><span class="dot" id="camDot"></span><span id="camTxt">摄像头未开启</span></div>
+  </div>
+
+  <div id="hint">张开手掌，贺卡就会打开</div>
+
+  <div id="capWrap">
+    <input id="capIn" type="text" maxlength="90" placeholder="在这里写一句话…" autocomplete="off" spellcheck="false">
+    <div id="capTip">输入即可修改文案</div>
+  </div>
+
+  <div id="dots"><i data-i="0"></i><i data-i="1"></i><i data-i="2"></i></div>
+
+  <div id="dock">
+    <label class="up" for="fileIn">＋ 添加照片</label>
+    <span id="dockCount">还没有照片</span>
+  </div>
+  <input id="fileIn" type="file" accept="image/*" multiple>
+
+  <div id="modal">
+    <div id="mX">✕</div>
+    <div id="mBox"><img id="mImg" alt=""><div id="mCap">点击任意处关闭</div></div>
+  </div>
+
+  <!-- 第 4 屏：写祝福 → 生成序列 → 授权激活 -->
+  <div id="wishPanel">
+    <div class="wp-card">
+      <p class="wp-k">最 后 一 步</p>
+      <h2 class="wp-h">写下祝福</h2>
+      <p class="wp-sub">填好下面三行，点生成贺卡码。<br>把那段发给我，我会回你一张能扫的二维码。</p>
+
+      <label class="wp-f"><span>寿星名字</span>
+        <input id="wpName" type="text" maxlength="16" placeholder="填名字" autocapitalize="words" autocomplete="off">
+      </label>
+      <label class="wp-f"><span>年龄</span>
+        <input id="wpAge" type="number" min="1" max="120" placeholder="22" autocomplete="off">
+      </label>
+      <label class="wp-f"><span>祝福语</span>
+        <textarea id="wpWish" maxlength="90" placeholder="愿你这一年，像烛光一样温暖明亮…"></textarea>
+      </label>
+
+      <button class="wp-go" id="wpMake" type="button">生成贺卡码</button>
+
+      <div class="wp-code" id="wpCodeBox" hidden>
+        <p class="wp-lbl">贺卡码 · 把它发给我</p>
+        <p class="wp-serial" id="wpSerial">0000 0000</p>
+        <button class="wp-mini" id="wpCopy" type="button">复制</button>
+        <p class="wp-hint" id="wpLinkHint"></p>
+      </div>
+
+      <p class="wp-msg" id="wpMsg"></p>
+
+      <div id="wpLater" role="button">稍后</div>
+      <div id="wpHeart" role="button" aria-label="管理模式" title="♥">♥</div>
+    </div>
+  </div>
+
+  <!-- 管理员模式：序列 → 授权码 + 二维码 -->
+  <div id="adminPanel">
+    <div class="ad-card">
+      <div id="adClose" role="button" aria-label="关闭">✕</div>
+
+      <div id="adPassView">
+        <h3>管理模式</h3>
+        <p>需要密码。<br>把客户发来的贺卡码，做成能扫的二维码。</p>
+        <label class="wp-f"><span>密码</span>
+          <input id="adPass" type="password" maxlength="32" autocomplete="off">
+        </label>
+        <button class="wp-go" id="adPassGo" type="button">进入</button>
+        <p class="wp-msg" id="adPassMsg"></p>
+      </div>
+
+      <div id="adWorkView" hidden>
+        <h3>生成贺卡</h3>
+        <p>粘贴客户发来的那一整段。<br>生成的二维码，扫开就是这张贺卡的动画。</p>
+        <label class="wp-f"><span>客户的贺卡码</span>
+          <textarea id="adSerial" maxlength="2000" placeholder="例如 1357 2468（贴整段文字也行）" style="min-height:64px"></textarea>
+        </label>
+        <p class="ad-prev" id="adPrev"></p>
+        <button class="wp-go" id="adMake" type="button">生成二维码</button>
+
+        <div class="wp-code" id="adOut" hidden>
+          <p class="wp-lbl">扫码即开，直接播放贺卡</p>
+          <div id="adQR"></div>
+          <p class="wp-serial" id="adCode">0000 0000</p>
+          <a class="wp-mini" id="adSave" download="贺卡二维码.png">保存二维码</a>
+          <p class="wp-hint">长按二维码保存图片，再发给寿星。</p>
+        </div>
+        <p class="wp-msg" id="adMsg"></p>
+      </div>
+    </div>
+  </div>
+
+  <div id="loader"><div class="sp"></div><p id="loaderTxt">正在点亮烛光…</p></div>
+
+<script>
+/* ================================================================
+   0 · 只改这一块就够
+   ================================================================ */
+var CONFIG = {
+  name   : 'Cecilia',          // 收卡人名字（卡面和内页都会用）
+  age    : 22,                 // 蛋糕顶部浮现的年龄
+  wish   : '愿你这一年，像今晚的烛光一样温柔明亮；愿你悄悄许下的每个心愿，都慢慢成真。',
+  caption: '阳光正好，我们也是。',   // 第 2 章默认文案（页面上可直接改）
+  musicOn: true,               // 开卡时是否播放 Happy Birthday
+  // 想预置照片，把图片地址写进下面数组即可（默认为空：全部用页面上的 “+ Add photos” 自己上传）
+  presetPhotos: []
+};
+
+/* ================================================================
+   1 · 小工具
+   ================================================================ */
+var $ = function (s) { return document.querySelector(s); };
+var clamp = function (v, a, b) { return Math.min(b, Math.max(a, v)); };
+var lerp  = function (a, b, t) { return a + (b - a) * t; };
+var rand  = function (a, b) { return a + Math.random() * (b - a); };
+var easeOut = function (t) { return 1 - Math.pow(1 - t, 3); };
+
+function makeCanvas(w, h) {
+  var c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return c;
+}
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function wrapText(g, text, cx, y, maxW, lh) {
+  var s = String(text), line = '', lines = [], i, ch, t, words;
+  var cjk = /[\u3400-\u9fff\uff00-\uffef]/.test(s);
+  if (cjk) {
+    // 中文按字断行
+    for (i = 0; i < s.length; i++) {
+      ch = s.charAt(i);
+      if (ch === '\n') { lines.push(line); line = ''; continue; }
+      if (line && g.measureText(line + ch).width > maxW) { lines.push(line); line = ch; }
+      else line += ch;
+    }
+    if (line) lines.push(line);
+  } else {
+    words = s.split(/\s+/);
+    for (i = 0; i < words.length; i++) {
+      t = line ? line + ' ' + words[i] : words[i];
+      if (g.measureText(t).width > maxW && line) { lines.push(line); line = words[i]; }
+      else { line = t; }
+    }
+    if (line) lines.push(line);
+  }
+  for (i = 0; i < lines.length; i++) g.fillText(lines[i], cx, y + i * lh);
+}
+
+/* ---------- 通用贴图（纯 canvas 画，不依赖任何外部图片） ---------- */
+function texGlowCanvas() {
+  var c = makeCanvas(256, 256), g = c.getContext('2d');
+  var rg = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  rg.addColorStop(0, 'rgba(255,244,220,1)');
+  rg.addColorStop(.22, 'rgba(255,214,150,.55)');
+  rg.addColorStop(.55, 'rgba(255,168,90,.16)');
+  rg.addColorStop(1, 'rgba(255,150,60,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, 256, 256);
+  return c;
+}
+function texFlameCanvas() {
+  var c = makeCanvas(128, 192), g = c.getContext('2d');
+  var rg = g.createRadialGradient(64, 130, 2, 64, 120, 76);
+  rg.addColorStop(0, 'rgba(255,255,238,1)');
+  rg.addColorStop(.28, 'rgba(255,228,160,.95)');
+  rg.addColorStop(.55, 'rgba(255,168,70,.6)');
+  rg.addColorStop(1, 'rgba(255,120,30,0)');
+  g.fillStyle = rg;
+  g.beginPath(); g.ellipse(64, 118, 40, 68, 0, 0, Math.PI * 2); g.fill();
+  return c;
+}
+function texHeartCanvas() {
+  var c = makeCanvas(128, 128), g = c.getContext('2d');
+  g.translate(64, 60); g.scale(2.5, 2.5);
+  g.beginPath();
+  g.moveTo(0, 8);
+  g.bezierCurveTo(-14, -8, -26, 2, 0, 22);
+  g.bezierCurveTo(26, 2, 14, -8, 0, 8);
+  g.closePath();
+  var rg = g.createRadialGradient(0, 2, 1, 0, 6, 26);
+  rg.addColorStop(0, 'rgba(255,255,255,1)');
+  rg.addColorStop(1, 'rgba(255,210,215,.75)');
+  g.fillStyle = rg; g.fill();
+  return c;
+}
+/* 蛋糕表面：紫色星空 */
+function texStarryCanvas() {
+  var c = makeCanvas(512, 512), g = c.getContext('2d');
+  g.fillStyle = '#2b1140'; g.fillRect(0, 0, 512, 512);
+  var rg = g.createLinearGradient(0, 0, 0, 512);
+  rg.addColorStop(0, 'rgba(150,90,220,.35)');
+  rg.addColorStop(.5, 'rgba(60,20,90,.15)');
+  rg.addColorStop(1, 'rgba(20,6,40,.4)');
+  g.fillStyle = rg; g.fillRect(0, 0, 512, 512);
+  for (var i = 0; i < 520; i++) {
+    var x = Math.random() * 512, y = Math.random() * 512, r = rand(.4, 1.8);
+    g.globalAlpha = rand(.15, .95);
+    g.fillStyle = Math.random() < .18 ? '#ffd9a0' : '#efe0ff';
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  }
+  g.globalAlpha = 1;
+  return c;
+}
+
+/* ---------- 封面：可爱彩色生日蛋糕（全部用 canvas 画） ---------- */
+function drawCuteCake(g, cx, by, s) {
+  g.save(); g.translate(cx, by); g.scale(s, s);
+
+  // 地面暖光
+  var gl = g.createRadialGradient(0, 6, 10, 0, 6, 260);
+  gl.addColorStop(0, 'rgba(255,180,100,.20)');
+  gl.addColorStop(1, 'rgba(255,150,60,0)');
+  g.fillStyle = gl; g.beginPath(); g.ellipse(0, 10, 260, 52, 0, 0, Math.PI * 2); g.fill();
+
+  // 金色托盘
+  g.fillStyle = '#e8c88f'; roundRect(g, -238, -2, 476, 22, 11); g.fill();
+  g.fillStyle = 'rgba(0,0,0,.28)'; roundRect(g, -238, 14, 476, 9, 5); g.fill();
+
+  // ---- 下层：薰衣草紫 ----
+  var lg = g.createLinearGradient(0, -170, 0, 0);
+  lg.addColorStop(0, '#b184ea'); lg.addColorStop(1, '#6f43b6');
+  g.fillStyle = lg; roundRect(g, -196, -160, 392, 158, 24); g.fill();
+
+  // 下层奶油波浪
+  g.fillStyle = '#fff3e6';
+  for (var i = 0; i < 9; i++) {
+    g.beginPath(); g.arc(-172 + i * 43, -160, 25, Math.PI, Math.PI * 2); g.fill();
+  }
+  g.fillRect(-196, -160, 392, 8);
+
+  // 下层糖针
+  var sprink = ['#ffd166', '#7ee0c2', '#ff9ec4', '#9ad0ff', '#fff1c9'];
+  for (var k = 0; k < 46; k++) {
+    g.save();
+    var sx = rand(-180, 180), sy = rand(-134, -22);
+    g.translate(sx, sy); g.rotate(rand(-1, 1));
+    g.fillStyle = sprink[k % sprink.length];
+    roundRect(g, -5, -2, 10, 4, 2); g.fill();
+    g.restore();
+  }
+
+  // ---- 上层：蜜桃粉 ----
+  var lg2 = g.createLinearGradient(0, -320, 0, -160);
+  lg2.addColorStop(0, '#ff9db9'); lg2.addColorStop(1, '#e2618a');
+  g.fillStyle = lg2; roundRect(g, -132, -312, 264, 154, 20); g.fill();
+
+  g.fillStyle = '#fff6ea';
+  for (var j = 0; j < 7; j++) {
+    g.beginPath(); g.arc(-112 + j * 37, -312, 21, Math.PI, Math.PI * 2); g.fill();
+  }
+  g.fillRect(-132, -312, 264, 7);
+
+  // 上层小圆点
+  for (var m = 0; m < 20; m++) {
+    g.fillStyle = m % 2 ? 'rgba(255,255,255,.85)' : 'rgba(255,214,120,.9)';
+    g.beginPath(); g.arc(rand(-116, 116), rand(-292, -176), rand(2.2, 4.2), 0, Math.PI * 2); g.fill();
+  }
+
+  // ---- 三根小蜡烛 ----
+  var candleCol = ['#ffd166', '#7ee0c2', '#a9c8ff'];
+  for (var n = 0; n < 3; n++) {
+    var x = -72 + n * 72;
+    g.fillStyle = candleCol[n];
+    roundRect(g, x - 8, -432, 16, 122, 7); g.fill();
+    // 斜条纹
+    g.save(); roundRect(g, x - 8, -432, 16, 122, 7); g.clip();
+    g.fillStyle = 'rgba(255,255,255,.55)';
+    for (var q = -60; q < 140; q += 22) { g.save(); g.translate(x, -432 + q); g.rotate(.5); g.fillRect(-14, 0, 30, 6); g.restore(); }
+    g.restore();
+    // 灯芯
+    g.strokeStyle = '#4a3524'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, -432); g.lineTo(x, -446); g.stroke();
+    // 火焰（水滴形 + 内焰）
+    g.save();
+    g.translate(x, -448);
+    var fg = g.createRadialGradient(0, 6, 1, 0, 6, 28);
+    fg.addColorStop(0, 'rgba(255,255,245,1)');
+    fg.addColorStop(.3, 'rgba(255,229,162,.95)');
+    fg.addColorStop(.66, 'rgba(255,168,66,.5)');
+    fg.addColorStop(1, 'rgba(255,140,40,0)');
+    g.fillStyle = fg;
+    g.beginPath();
+    g.moveTo(0, -26);
+    g.bezierCurveTo(11, -10, 13, 6, 0, 12);
+    g.bezierCurveTo(-13, 6, -11, -10, 0, -26);
+    g.fill();
+    g.fillStyle = 'rgba(255,255,238,.92)';
+    g.beginPath();
+    g.moveTo(0, -11); g.bezierCurveTo(4, -3, 4.5, 4, 0, 7); g.bezierCurveTo(-4.5, 4, -4, -3, 0, -11);
+    g.fill();
+    g.restore();
+  }
+
+  // 顶上小星星
+  for (var st = 0; st < 14; st++) {
+    var ax = rand(-230, 230), ay = rand(-500, -350);
+    g.fillStyle = 'rgba(255,226,170,' + rand(.25, .8) + ')';
+    g.beginPath(); g.arc(ax, ay, rand(1, 2.6), 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+
+/* ---------- 封面贴图 ---------- */
+function makeCoverCanvas() {
+  var W = 1024, H = 1400, c = makeCanvas(W, H), g = c.getContext('2d');
+
+  var bg = g.createRadialGradient(W * .5, H * .44, 30, W * .5, H * .52, W * .78);
+  bg.addColorStop(0, '#251233');
+  bg.addColorStop(.4, '#120a1b');
+  bg.addColorStop(1, '#050309');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+  // 细星
+  var i;
+  for (i = 0; i < 260; i++) {
+    g.globalAlpha = rand(.06, .5);
+    g.fillStyle = Math.random() < .3 ? '#ffdfae' : '#ffeede';
+    g.beginPath(); g.arc(rand(0, W), rand(0, H), rand(.6, 2.1), 0, Math.PI * 2); g.fill();
+  }
+  g.globalAlpha = 1;
+
+  // 金色双边框
+  g.strokeStyle = 'rgba(233,201,143,.55)'; g.lineWidth = 3;
+  roundRect(g, 44, 44, W - 88, H - 88, 16); g.stroke();
+  g.strokeStyle = 'rgba(233,201,143,.2)'; g.lineWidth = 1.4;
+  roundRect(g, 62, 62, W - 124, H - 124, 12); g.stroke();
+
+  g.textAlign = 'center';
+  g.fillStyle = 'rgba(233,201,143,.66)';
+  g.font = '500 34px Helvetica,Arial,sans-serif';
+  g.fillText('生 日', W / 2, 176);
+  g.fillText('快 乐', W / 2, 226);
+
+  g.fillStyle = '#f8e4c0';
+  g.font = 'italic 122px "Snell Roundhand","Apple Chancery","Segoe Script","STKaiti","KaiTi","PingFang SC",cursive';
+  g.fillText(CONFIG.name, W / 2, 374);
+
+  g.strokeStyle = 'rgba(233,201,143,.35)'; g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(W / 2 - 130, 408); g.lineTo(W / 2 + 130, 408); g.stroke();
+  g.fillStyle = 'rgba(255,190,120,.9)';
+  g.beginPath(); g.arc(W / 2, 408, 3, 0, Math.PI * 2); g.fill();
+
+  var cg = g.createRadialGradient(W * .5, 900, 30, W * .5, 920, 330);
+  cg.addColorStop(0, 'rgba(255,196,132,.16)');
+  cg.addColorStop(1, 'rgba(255,170,90,0)');
+  g.fillStyle = cg; g.fillRect(W * .5 - 340, 580, 680, 700);
+
+  drawCuteCake(g, W * .5, 1022, 1.14);
+
+  g.fillStyle = 'rgba(233,201,143,.55)';
+  g.font = '500 24px Helvetica,Arial,sans-serif';
+  g.fillText('轻 触 打 开', W / 2, 1292);
+
+  return c;
+}
+
+/* ---------- 内页贴图 ---------- */
+function makeInsideCanvas() {
+  var W = 1024, H = 1400, c = makeCanvas(W, H), g = c.getContext('2d');
+  var bg = g.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#1d1122'); bg.addColorStop(.5, '#130b1a'); bg.addColorStop(1, '#0a0610');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+  var glow = g.createRadialGradient(W / 2, H * .34, 40, W / 2, H * .5, W * .72);
+  glow.addColorStop(0, 'rgba(255,190,120,.12)');
+  glow.addColorStop(1, 'rgba(255,160,80,0)');
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+
+  g.strokeStyle = 'rgba(233,201,143,.32)'; g.lineWidth = 2;
+  roundRect(g, 54, 54, W - 108, H - 108, 14); g.stroke();
+
+  g.textAlign = 'center';
+  g.fillStyle = '#f8e7c6';
+  g.font = 'italic 86px "Snell Roundhand","Apple Chancery","Segoe Script","STKaiti","KaiTi","PingFang SC",cursive';
+  g.fillText('亲爱的 ' + CONFIG.name + '：', W / 2, 320);
+
+  g.fillStyle = 'rgba(246,232,210,.9)';
+  g.font = '400 33px Georgia,"Times New Roman","Songti SC","SimSun","Microsoft YaHei",serif';
+  wrapText(g, CONFIG.wish, W / 2, 430, W - 300, 56);
+
+  g.fillStyle = 'rgba(243,217,167,.94)';
+  g.font = '600 66px Didot,"Times New Roman","Songti SC","SimSun",serif';
+  g.fillText('生 日 快 乐', W / 2, 980);
+
+  g.fillStyle = 'rgba(233,201,143,.72)';
+  g.font = 'italic 46px "Snell Roundhand","Apple Chancery","Segoe Script","STKaiti","KaiTi","PingFang SC",cursive';
+  g.fillText('爱 你 的 人', W / 2, 1100);
+
+  g.fillStyle = 'rgba(233,201,143,.3)';
+  g.font = '500 18px Helvetica,Arial,sans-serif';
+  g.fillText('许 个 愿 吧', W / 2, 1220);
+
+  return c;
+}
+
+/* ---------- 封面背面 ---------- */
+function makeCoverBackCanvas() {
+  var W = 1024, H = 1400, c = makeCanvas(W, H), g = c.getContext('2d');
+  // 封面背面：只用左右对称的图案（星尘 + 星芒 + 细金线），避免翻面后文字镜像
+  var bg = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * .8);
+  bg.addColorStop(0, '#1a1024'); bg.addColorStop(1, '#07040c');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+  for (var i = 0; i < 260; i++) {
+    g.globalAlpha = rand(.08, .55);
+    g.fillStyle = Math.random() < .3 ? '#ffdda8' : '#ffeacb';
+    g.beginPath(); g.arc(rand(0, W), rand(0, H), rand(.5, 1.9), 0, Math.PI * 2); g.fill();
+  }
+  g.globalAlpha = 1;
+
+  // 细金框
+  g.strokeStyle = 'rgba(233,201,143,.26)'; g.lineWidth = 2;
+  roundRect(g, 70, 70, W - 140, H - 140, 12); g.stroke();
+
+  // 中央四芒星（对称图形，翻面也不会错）
+  var cx = W / 2, cy = H / 2;
+  g.save();
+  g.translate(cx, cy);
+  var glow = g.createRadialGradient(0, 0, 2, 0, 0, 150);
+  glow.addColorStop(0, 'rgba(255,226,180,.55)');
+  glow.addColorStop(1, 'rgba(255,200,140,0)');
+  g.fillStyle = glow;
+  g.beginPath(); g.arc(0, 0, 150, 0, Math.PI * 2); g.fill();
+
+  g.fillStyle = 'rgba(255,236,205,.92)';
+  g.beginPath();
+  g.moveTo(0, -86); g.quadraticCurveTo(10, -10, 86, 0);
+  g.quadraticCurveTo(10, 10, 0, 86); g.quadraticCurveTo(-10, 10, -86, 0);
+  g.quadraticCurveTo(-10, -10, 0, -86);
+  g.fill();
+  g.restore();
+
+  // 上下各一条短线，呼应内页
+  g.strokeStyle = 'rgba(233,201,143,.3)'; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(cx - 90, cy + 150); g.lineTo(cx + 90, cy + 150); g.stroke();
+  g.beginPath(); g.moveTo(cx - 90, cy - 150); g.lineTo(cx + 90, cy - 150); g.stroke();
+  return c;
+}
+
+/* ---------- 拍立得相纸（含白边） ---------- */
+function makePolaroidCanvas(srcCanvas) {
+  var W = 560, H = 690, c = makeCanvas(W, H), g = c.getContext('2d');
+  g.fillStyle = '#fbf7ee'; roundRect(g, 0, 0, W, H, 12); g.fill();
+  g.strokeStyle = 'rgba(120,95,70,.10)'; g.lineWidth = 2;
+  roundRect(g, 1, 1, W - 2, H - 2, 12); g.stroke();
+
+  var pad = 20, side = W - pad * 2;
+  if (srcCanvas) {
+    g.save(); roundRect(g, pad, pad, side, side, 3); g.clip();
+    g.drawImage(srcCanvas, pad, pad, side, side);
+    g.restore();
+    g.strokeStyle = 'rgba(0,0,0,.07)'; g.lineWidth = 1;
+    roundRect(g, pad, pad, side, side, 3); g.stroke();
+  } else {
+    var lg = g.createLinearGradient(0, pad, 0, pad + side);
+    lg.addColorStop(0, '#2b2233'); lg.addColorStop(1, '#150f1b');
+    g.fillStyle = lg; roundRect(g, pad, pad, side, side, 3); g.fill();
+    g.fillStyle = 'rgba(240,222,192,.42)';
+    g.font = '500 22px Helvetica,Arial,sans-serif'; g.textAlign = 'center';
+    g.fillText('你 的 照 片', W / 2, pad + side / 2 + 7);
+  }
+
+  g.fillStyle = 'rgba(90,68,48,.38)';
+  g.font = 'italic 30px "Snell Roundhand","Apple Chancery","STKaiti","KaiTi","PingFang SC",cursive';
+  g.textAlign = 'center';
+  g.fillText('回 忆 · ' + new Date().getFullYear(), W / 2, H - 30);
+  return c;
+}
+
+/* ================================================================
+   2 · three.js 场景
+   ================================================================ */
+var renderer, scene, camera;
+var stage, cardRoot, coverPivot;
+var heartGroup, singleGroup, cakeGroup;
+var dust, ringPts;
+var confetti = [];
+var PHOTOS = [];                 // 使用者上传的照片
+var TEX = {};
+var clock = 0, lastT = 0;
+var openP = 0, cardOpen = false;
+var chaptersOn = false, chIdx = -1, chT0 = 0, chDur = [16000, 11000, 21000];
+var cakeT0 = 0, ageP = 0;
+var photoMeshes = [];            // 可点击放大的照片
+var cardMats = [];               // 贺卡材质（进入章节后整体淡出）
+var MAT = { cover: null, inside: null };   // 封面 / 内页材质（授权后重绘贴图用）
+var PAUSE_CH = false;            // 第 4 屏（写祝福）打开时暂停章节自动轮换
+var PERSON = { shown: false, open: false, nonce: '', activated: false, fromLink: false, block: '', data: null };  // 贺卡码 / 授权状态
+var cardFade = 1;
+var candles = [], ageSprite = null, sparkles = null, cakeLight = null;
+var confettiFired = false;
+
+/* three.js 也走多镜像：国内 cdn.jsdelivr.net 常被重置，cdnjs 一般能通 */
+var THREE_URLS = [
+  'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+  'https://fastly.jsdelivr.net/npm/three@0.128.0/build/three.min.js',
+  'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js'
+];
+
+/* ---------- 贴图工厂（必须等 THREE 到位） ---------- */
+function buildTextures() {
+  function tx(canvas) {
+    var t = new THREE.CanvasTexture(canvas);
+    t.encoding = THREE.sRGBEncoding;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  }
+  TEX.cover = tx(makeCoverCanvas());
+  TEX.inside = tx(makeInsideCanvas());
+  TEX.coverBack = tx(makeCoverBackCanvas());
+  TEX.starry = tx(texStarryCanvas());
+  TEX.glow = tx(texGlowCanvas());
+  TEX.flame = tx(texFlameCanvas());
+  TEX.heart = tx(texHeartCanvas());
+}
+
+/* ---------- 场景初始化 ---------- */
+function initScene() {
+  var canvas = $('#gl');
+  var vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+  renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(vw, vh);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.setClearColor(0x050403, 1);
+
+  scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x050403, 0.055);
+
+  camera = new THREE.PerspectiveCamera(40, vw / vh, 0.1, 120);
+
+  // 灯光：暖金主光 + 冷色轮廓，营造暗调电影感
+  scene.add(new THREE.AmbientLight(0x3a2a1c, 1.15));
+  var key = new THREE.PointLight(0xffc287, 1.5, 40, 2);
+  key.position.set(1.2, 2.6, 4.2);
+  scene.add(key);
+  var rim = new THREE.PointLight(0x5070c0, 0.75, 40, 2);
+  rim.position.set(-3.4, -1.2, -2.4);
+  scene.add(rim);
+
+  stage = new THREE.Group();
+  scene.add(stage);
+
+  buildTextures();
+  buildCard();
+  buildDust();
+  buildHeartGroup();
+  buildSingleGroup();
+  buildCakeGroup();
+
+  fitCamera();
+  window.addEventListener('resize', fitCamera);
+}
+
+/* ---------- 相机取景：竖屏手机与桌面都装得下 ---------- */
+function fitCamera() {
+  var w = window.innerWidth || 1280, h = window.innerHeight || 800, aspect = w / h;
+  camera.aspect = aspect;
+  var vFov = camera.fov * Math.PI / 180, tan = Math.tan(vFov / 2);
+  var distH = (3.62 / 2) / tan;              // 竖向要装下 3.62
+  var distW = (2.74 / 2) / (tan * aspect);   // 横向要装下 2.74
+  camera.position.set(0, 0.05, Math.max(distH, distW) * 1.02);
+  camera.lookAt(0, 0, 0);
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+
+  // 竖屏手机：章节整体略缩，保证爱心光轨和蛋糕完整入镜
+  if (heartGroup && singleGroup && cakeGroup) {
+    var narrow = aspect < 0.72;
+    heartGroup.scale.setScalar(narrow ? 0.74 : 1);
+    singleGroup.scale.setScalar(narrow ? 0.92 : 1);
+    cakeGroup.scale.setScalar(narrow ? 0.88 : 0.94);
+  }
+}
+
+/* ---------- 贺卡本体 ---------- */
+function buildCard() {
+  var W = 2.15, H = 2.95;
+  cardRoot = new THREE.Group();
+  stage.add(cardRoot);
+
+  // 内页
+  var insideMat = new THREE.MeshStandardMaterial({
+    map: TEX.inside, emissive: 0xffffff, emissiveMap: TEX.inside, emissiveIntensity: 0.78,
+    roughness: 0.86, metalness: 0.02
+  });
+  var inside = new THREE.Mesh(new THREE.PlaneGeometry(W, H), insideMat);
+  cardRoot.add(inside);
+  MAT.inside = insideMat;
+
+  // 卡背（合上时挡住后面）
+  var backMat = new THREE.MeshStandardMaterial({ color: 0x150f1c, roughness: 0.95, metalness: 0 });
+  var back = new THREE.Mesh(new THREE.PlaneGeometry(W, H), backMat);
+  back.position.z = -0.03;
+  back.rotation.y = Math.PI;
+  cardRoot.add(back);
+
+  // 封面：铰链在顶边，向上翻开
+  coverPivot = new THREE.Group();
+  coverPivot.position.set(0, H / 2, 0.014);
+  cardRoot.add(coverPivot);
+
+  var coverGeo = new THREE.PlaneGeometry(W, H);
+  coverGeo.translate(0, -H / 2, 0);
+  var coverMat = new THREE.MeshStandardMaterial({
+    map: TEX.cover, emissive: 0xffffff, emissiveMap: TEX.cover, emissiveIntensity: 0.82,
+    roughness: 0.82, metalness: 0.06
+  });
+  var cover = new THREE.Mesh(coverGeo, coverMat);
+  coverPivot.add(cover);
+  MAT.cover = coverMat;
+
+  // 封面背面：翻开后能看到 “MAKE A WISH”
+  var backGeo = new THREE.PlaneGeometry(W, H);
+  backGeo.translate(0, -H / 2, 0);
+  var coverBack = new THREE.Mesh(backGeo, new THREE.MeshStandardMaterial({
+    map: TEX.coverBack, emissive: 0xffffff, emissiveMap: TEX.coverBack, emissiveIntensity: 0.35, roughness: 0.9
+  }));
+  coverBack.position.z = -0.008;
+  coverBack.rotation.y = Math.PI;
+  coverPivot.add(coverBack);
+
+  // 卡后的一团暖光
+  var halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: TEX.glow, color: 0xffb070, transparent: true, opacity: 0.42,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  halo.scale.set(5.2, 5.2, 1);
+  halo.position.z = -0.55;
+  cardRoot.add(halo);
+
+  // 收好贺卡所有材质，章节里把卡片淡出，只留星尘
+  cardMats = collectMats(cardRoot);
+}
+
+/* ---------- 暖金色星尘 ---------- */
+function buildDust() {
+  var n = 720, pos = new Float32Array(n * 3), i;
+  for (i = 0; i < n; i++) {
+    var r = rand(3.4, 13.5), th = rand(0, Math.PI * 2), ph = Math.acos(rand(-1, 1));
+    pos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+    pos[i * 3 + 1] = r * Math.cos(ph) * 0.7;
+    pos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th) * 0.8 - 1;
+  }
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  var mat = new THREE.PointsMaterial({
+    map: TEX.glow, size: 0.075, color: 0xffd7a4, transparent: true, opacity: 0.55,
+    blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+  });
+  dust = new THREE.Points(geo, mat);
+  scene.add(dust);
+}
+
+/* ================================================================
+   3 · 三个章节
+   ================================================================ */
+
+/* 把所有材质收成一组，用来做整体淡入淡出 */
+function collectMats(root) {
+  var out = [];
+  root.traverse(function (o) {
+    if (!o.material) return;
+    var ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (var i = 0; i < ms.length; i++) {
+      var m = ms[i];
+      if (out.indexOf(m) >= 0) continue;
+      m.transparent = true;
+      if (m.userData.base === undefined) m.userData.base = (m.opacity === undefined ? 1 : m.opacity);
+      out.push(m);
+    }
+  });
+  return out;
+}
+function prepGroup(g) {
+  stage.add(g);
+  g.userData.mats = collectMats(g);
+  g.userData.fade = 0;
+  g.userData.target = 0;
+  g.visible = false;
+  return g;
+}
+
+/* ---------- 第 1 章：爱心照片墙 ---------- */
+function heartPoints(n) {
+  var samples = 420, pts = [], i, t, x, y;
+  for (i = 0; i <= samples; i++) {
+    t = Math.PI * 2 * i / samples;
+    x = 16 * Math.pow(Math.sin(t), 3);
+    y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    pts.push({ x: x, y: y });
+  }
+  var cum = [0];
+  for (i = 1; i < pts.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  }
+  var total = cum[cum.length - 1], out = [];
+  for (i = 0; i < n; i++) {
+    var want = total * i / n, k = 1;
+    while (k < cum.length && cum[k] < want) k++;
+    out.push(new THREE.Vector2(pts[k].x * 0.1, pts[k].y * 0.1 + 0.05));
+  }
+  return out;
+}
+
+function buildHeartGroup() {
+  heartGroup = new THREE.Group();
+  heartGroup.userData.photos = new THREE.Group();
+  heartGroup.add(heartGroup.userData.photos);
+
+  // 外围星轨：沿心形轮廓外扩一圈金色粒子（不拍照时它就是一颗星尘做的❤）
+  var n = 300, pos = new Float32Array(n * 3);
+  var contour = heartPoints(n);
+  for (var i = 0; i < n; i++) {
+    var k = 1.16 + rand(-0.05, 0.05);
+    pos[i * 3] = contour[i].x * k;
+    pos[i * 3 + 1] = contour[i].y * k;
+    pos[i * 3 + 2] = rand(-0.45, 0.45);
+  }
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  ringPts = new THREE.Points(geo, new THREE.PointsMaterial({
+    map: TEX.glow, size: 0.07, color: 0xffd7a2, transparent: true, opacity: 0.5,
+    blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+  }));
+  ringPts.userData.spin = 0;
+  heartGroup.add(ringPts);
+
+  prepGroup(heartGroup);
+}
+
+/* 用当前照片重建爱心 */
+function rebuildHeart(playAnimation) {
+  var box = heartGroup.userData.photos;
+  while (box.children.length) {
+    var c = box.children.pop();
+    if (c.material && c.material.map) c.material.map.dispose();
+    if (c.material) c.material.dispose();
+    if (c.geometry) c.geometry.dispose();
+  }
+  photoMeshes = photoMeshes.filter(function (m) { return m.userData.chapter !== 1; });
+
+  var have = PHOTOS.length;
+  var slots = have ? clamp(have * 4, 16, 26) : 14;
+  var pts = heartPoints(slots);
+  var geo = new THREE.PlaneGeometry(0.36, 0.444);
+  var now = clock;
+
+  for (var i = 0; i < slots; i++) {
+    var src = have ? PHOTOS[i % have].thumb : null;
+    var tex = new THREE.CanvasTexture(makePolaroidCanvas(src));
+    tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+    var mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false });
+    var mesh = new THREE.Mesh(geo, mat);
+    mesh.position.copy(pts[i]);
+
+    // 起点：从四周散落进来
+    var ang = rand(0, Math.PI * 2), rad = rand(4.2, 7.4);
+    mesh.userData = {
+      chapter: 1,
+      target: new THREE.Vector3(pts[i].x, pts[i].y, rand(-0.12, 0.16)),
+      from: new THREE.Vector3(Math.cos(ang) * rad, Math.sin(ang) * rad * 0.8, rand(-3, 1.5)),
+      delay: i * 0.055,
+      seed: rand(0, 6.28),
+      baseRot: rand(-0.22, 0.22),
+      photoIndex: have ? (i % have) : -1,
+      t0: now,
+      appear: 0
+    };
+    mesh.position.copy(mesh.userData.from);
+    mesh.rotation.z = rand(-1.2, 1.2);
+    mesh.scale.setScalar(0.35);
+    box.add(mesh);
+    if (have) photoMeshes.push(mesh);
+  }
+
+  // 材质列表重建（供整体淡入淡出）
+  heartGroup.userData.mats = collectMats(heartGroup);
+  if (playAnimation) heartGroup.userData.spawnAt = clock;
+}
+
+function replayHeart() {
+  var box = heartGroup.userData.photos, now = clock;
+  for (var i = 0; i < box.children.length; i++) {
+    var m = box.children[i];
+    m.userData.t0 = now;
+    m.position.copy(m.userData.from);
+    m.rotation.z = rand(-1.2, 1.2);
+    m.scale.setScalar(0.35);
+    m.material.opacity = 0;
+  }
+}
+
+/* ---------- 第 2 章：单张回忆 ---------- */
+function buildSingleGroup() {
+  singleGroup = new THREE.Group();
+
+  var glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: TEX.glow, color: 0xffc58a, transparent: true, opacity: 0.5,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  glow.scale.set(5.0, 5.0, 1);
+  glow.position.set(0, 0.35, -0.5);
+  singleGroup.add(glow);
+
+  singleGroup.userData.photoGroup = new THREE.Group();
+  singleGroup.add(singleGroup.userData.photoGroup);
+
+  prepGroup(singleGroup);
+  rebuildSingle();
+}
+
+function rebuildSingle() {
+  var box = singleGroup.userData.photoGroup;
+  while (box.children.length) {
+    var c = box.children.pop();
+    if (c.material && c.material.map) c.material.map.dispose();
+    if (c.material) c.material.dispose();
+    if (c.geometry) c.geometry.dispose();
+  }
+  photoMeshes = photoMeshes.filter(function (m) { return m.userData.chapter !== 2; });
+
+  var src = PHOTOS.length ? PHOTOS[0].thumb : null;
+  var tex = new THREE.CanvasTexture(makePolaroidCanvas(src));
+  tex.encoding = THREE.sRGBEncoding;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+  var mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.12, 2.61),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 1, depthWrite: false })
+  );
+  mesh.position.set(0, 0.4, 0.05);
+  mesh.userData = { chapter: 2, photoIndex: PHOTOS.length ? 0 : -1 };
+  box.add(mesh);
+  if (PHOTOS.length) photoMeshes.push(mesh);
+
+  singleGroup.userData.mats = collectMats(singleGroup);
+}
+
+/* ---------- 第 3 章：星空蛋糕 ---------- */
+function makeTextSprite(text, size, color) {
+  var W = 1024, H = 512, c = makeCanvas(W, H), g = c.getContext('2d');
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(255,190,120,.95)'; g.shadowBlur = 46;
+  g.fillStyle = color || '#ffe7bd';
+  g.font = '600 ' + size + 'px Didot,"Times New Roman",serif';
+  g.fillText(text, W / 2, H / 2);
+  g.shadowBlur = 0;
+  g.fillStyle = 'rgba(255,255,255,.9)';
+  g.font = '600 ' + (size * 0.98) + 'px Didot,"Times New Roman",serif';
+  g.fillText(text, W / 2, H / 2);
+  var tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  var sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  sp.scale.set(2.0, 1.0, 1);
+  return sp;
+}
+
+function buildCakeGroup() {
+  cakeGroup = new THREE.Group();
+
+  // 金托盘
+  var plate = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.3, 1.3, 0.055, 56),
+    new THREE.MeshStandardMaterial({ color: 0xd8b483, metalness: 0.85, roughness: 0.32, emissive: 0x3a2a12, emissiveIntensity: 0.4 })
+  );
+  plate.position.y = -0.98;
+  cakeGroup.add(plate);
+
+  // 四层紫色星空蛋糕
+  var tiers = [
+    { rt: 1.02, rb: 1.06, h: 0.34, y: -0.79, col: 0x9a72d8 },
+    { rt: 0.84, rb: 0.87, h: 0.32, y: -0.46, col: 0xa87ee0 },
+    { rt: 0.66, rb: 0.69, h: 0.30, y: -0.15, col: 0x8f63cf },
+    { rt: 0.49, rb: 0.52, h: 0.28, y: 0.14, col: 0xb08ce6 }
+  ];
+  for (var i = 0; i < tiers.length; i++) {
+    var t = tiers[i];
+    var m = new THREE.Mesh(
+      new THREE.CylinderGeometry(t.rt, t.rb, t.h, 56),
+      new THREE.MeshStandardMaterial({
+        color: t.col, map: TEX.starry, emissive: 0x4a1b6e, emissiveMap: TEX.starry,
+        emissiveIntensity: 0.85, roughness: 0.52, metalness: 0.4
+      })
+    );
+    m.position.y = t.y;
+    cakeGroup.add(m);
+
+    // 每层顶边的奶油/糖霜圈
+    var ring = new THREE.Mesh(
+      new THREE.TorusGeometry(t.rt, 0.028, 8, 56),
+      new THREE.MeshStandardMaterial({ color: 0xffe9cf, emissive: 0xffcf94, emissiveIntensity: 0.35, roughness: 0.45, metalness: 0.15 })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = t.y + t.h / 2;
+    cakeGroup.add(ring);
+  }
+
+  // 小星星点缀在蛋糕周围
+  var sn = 90, spos = new Float32Array(sn * 3);
+  for (var s = 0; s < sn; s++) {
+    var a = rand(0, Math.PI * 2), r = rand(1.1, 1.9);
+    spos[s * 3] = Math.cos(a) * r;
+    spos[s * 3 + 1] = rand(-0.9, 1.1);
+    spos[s * 3 + 2] = Math.sin(a) * r * 0.7;
+  }
+  var sgeo = new THREE.BufferGeometry();
+  sgeo.setAttribute('position', new THREE.BufferAttribute(spos, 3));
+  cakeGroup.add(new THREE.Points(sgeo, new THREE.PointsMaterial({
+    map: TEX.glow, size: 0.05, color: 0xd9b6ff, transparent: true, opacity: 0.55,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  })));
+
+  // 蜡烛（8 根，初始全灭）
+  var candleTopY = tiers[3].y + tiers[3].h / 2;
+  var candleR = 0.33, cn = 7;
+  for (var k = 0; k < cn; k++) {
+    var ang = Math.PI * 2 * k / cn + 0.2;
+    var cx = Math.cos(ang) * candleR, cz = Math.sin(ang) * candleR;
+    var body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.019, 0.022, 0.2, 10),
+      new THREE.MeshStandardMaterial({
+        color: k % 2 ? 0xffe6ee : 0xfff2cf, emissive: 0x8a5a30, emissiveIntensity: 0.15, roughness: 0.6
+      })
+    );
+    body.position.set(cx, candleTopY + 0.1, cz);
+    cakeGroup.add(body);
+
+    var flame = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: TEX.flame, color: 0xffc879, transparent: true, opacity: 0.95,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    flame.position.set(cx, candleTopY + 0.235, cz);
+    flame.scale.set(0.001, 0.001, 1);
+    flame.userData.seed = rand(0, 6.28);
+    cakeGroup.add(flame);
+
+    // 每根蜡烛外圈一层暖光，烛火才不像小灯泡
+    var halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: TEX.glow, color: 0xffa860, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    halo.scale.set(0.62, 0.62, 1);
+    halo.position.copy(flame.position);
+    cakeGroup.add(halo);
+
+    candles.push({ flame: flame, halo: halo, lit: false });
+  }
+
+  // 烛光
+  cakeLight = new THREE.PointLight(0xffb266, 0.2, 12, 2);
+  cakeLight.position.set(0, candleTopY + 0.45, 0.5);
+  cakeGroup.add(cakeLight);
+
+  // 年龄数字
+  ageSprite = makeTextSprite(String(CONFIG.age), 300, '#ffe7bd');
+  ageSprite.position.set(0, candleTopY + 1.35, 0);
+  ageSprite.scale.set(0.001, 0.001, 1);
+  cakeGroup.add(ageSprite);
+
+  // 上升的碎星
+  var pn = 130, ppos = new Float32Array(pn * 3);
+  for (var p = 0; p < pn; p++) {
+    var pa = rand(0, Math.PI * 2), pr = rand(0.1, 1.15);
+    ppos[p * 3] = Math.cos(pa) * pr;
+    ppos[p * 3 + 1] = rand(0.4, 2.2);
+    ppos[p * 3 + 2] = Math.sin(pa) * pr * 0.8;
+  }
+  var pgeo = new THREE.BufferGeometry();
+  pgeo.setAttribute('position', new THREE.BufferAttribute(ppos, 3));
+  sparkles = new THREE.Points(pgeo, new THREE.PointsMaterial({
+    map: TEX.glow, size: 0.06, color: 0xffe0b0, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  cakeGroup.add(sparkles);
+
+  prepGroup(cakeGroup);
+  cakeGroup.scale.setScalar(0.94);
+  cakeGroup.position.y = 0.16;
+}
+
+/* ---------- 章节切换 ---------- */
+function setChapter(i) {
+  chIdx = i; chT0 = clock;
+  heartGroup.userData.target = (i === 0) ? 1 : 0;
+  singleGroup.userData.target = (i === 1) ? 1 : 0;
+  cakeGroup.userData.target = (i === 2) ? 1 : 0;
+
+  if (i === 0) replayHeart();
+  if (i === 2) { cakeT0 = clock; ageP = 0; for (var k = 0; k < candles.length; k++) candles[k].lit = false; }
+
+  $('#capWrap').classList.toggle('on', i === 1);
+  var dots = $('#dots').children;
+  for (var d = 0; d < dots.length; d++) dots[d].classList.toggle('on', d === i);
+
+  // 第 2 章底部是文案输入区，就别再叠提示字
+  if (i === 1) { setHint(''); setTimeout(fitCaption, 80); }
+  else if (i === 0) setHint(PHOTOS.length ? '拖动可以转动贺卡' : '添加照片，把爱心填满');
+  else if (i >= 0) setHint('拖动可以转动贺卡');
+}
+
+/* ---------- 开卡 / 合卡 ---------- */
+function openCard() {
+  if (cardOpen) return;
+  cardOpen = true;
+  chaptersOn = false;
+  Music.start();
+  setHint('');
+  $('#btnCam').setAttribute('data-on', CAM.on ? '1' : '0');
+  // 卡片打开后画面变大，摄像头小窗收成一条，避免挡住卡面
+  var cp = document.getElementById('camPanel');
+  if (cp) cp.classList.add('mini');
+}
+function closeCard() {
+  if (!cardOpen) return;
+  cardOpen = false;
+  chaptersOn = false;
+  setChapter(-1);
+  Music.fadeOut();
+  var cp = document.getElementById('camPanel');
+  if (cp) cp.classList.remove('mini');
+}
+
+/* ---------- 彩色爱心彩带 ---------- */
+function spawnConfetti() {
+  var palette = [0xffd28a, 0xff9ec4, 0xa9c8ff, 0xfff0cf, 0xd7a8ff, 0xffb066];
+  for (var i = 0; i < 52; i++) {
+    var isHeart = Math.random() < 0.62;
+    var mat = new THREE.SpriteMaterial({
+      map: isHeart ? TEX.heart : TEX.glow,
+      color: palette[i % palette.length],
+      transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    var sp = new THREE.Sprite(mat);
+    sp.position.set(rand(-0.5, 0.5), rand(-0.4, 0.5), 0.45);
+    sp.scale.setScalar(rand(0.08, isHeart ? 0.22 : 0.14));
+    sp.userData = {
+      v: new THREE.Vector3(rand(-2.1, 2.1), rand(1.8, 4.6), rand(-1.4, 1.8)),
+      life: 0, max: rand(2.4, 4.2), spin: rand(-2.4, 2.4)
+    };
+    stage.add(sp);
+    confetti.push(sp);
+  }
+  confettiFired = true;
+}
+
+/* ---------- 提示文字 ---------- */
+function setHint(text) {
+  var el = $('#hint');
+  el.textContent = text;
+  el.classList.toggle('on', !!text);
+}
+
+/* ================================================================
+   4 · 摄像头手势：张开手掌 = 开卡，握拳 = 合卡
+   ================================================================ */
+var HANDS_VER = '0.4.1675469240';
+/* 国内网络经常打不开 cdn.jsdelivr.net（连接被重置），所以按顺序试几个镜像：
+   哪个先加载成功，就用它当 locateFile 的根，wasm / 模型数据也从同一个镜像取。 */
+var HANDS_MIRRORS = [
+  'https://registry.npmmirror.com/@mediapipe/hands/' + HANDS_VER + '/files/',   // 国内最快：10MB 模型约 1 秒
+  'https://fastly.jsdelivr.net/npm/@mediapipe/hands@' + HANDS_VER + '/',
+  'https://cdn.jsdelivr.net/npm/@mediapipe/hands@' + HANDS_VER + '/',
+  'https://unpkg.com/@mediapipe/hands@' + HANDS_VER + '/'
+];
+var HANDS_BASE = HANDS_MIRRORS[0];
+
+var CAM = { on: false, hands: null, stream: null, busy: false, last: 0, fallback: false, hand: false, errs: 0, warm: null, netFail: false };
+var gest = { cand: '', since: 0, lastAct: 0 };
+var camText = '';
+
+function setCam(text, live) {
+  if (text !== camText) { camText = text; $('#camTxt').textContent = text; }
+  $('#camDot').classList.toggle('live', !!live);
+}
+
+function loadScript(src, timeout) {
+  return new Promise(function (resolve, reject) {
+    var s = document.createElement('script');
+    var done = false;
+    var to = setTimeout(function () {
+      if (done) return;
+      done = true; reject(new Error('timeout'));
+    }, timeout || 15000);
+    s.src = src;
+    s.crossOrigin = 'anonymous';
+    s.onload = function () { if (done) return; done = true; clearTimeout(to); resolve(); };
+    s.onerror = function () { if (done) return; done = true; clearTimeout(to); reject(new Error('load')); };
+    document.head.appendChild(s);
+  });
+}
+
+/* 依次尝试镜像加载 MediaPipe Hands，成功一个就停 */
+async function loadHandsLib() {
+  if (typeof window.Hands !== 'undefined') return true;
+  for (var i = 0; i < HANDS_MIRRORS.length; i++) {
+    var base = HANDS_MIRRORS[i];
+    try { await loadScript(base + 'hands.js', 10000); } catch (e) { continue; }
+    if (typeof window.Hands !== 'undefined') { HANDS_BASE = base; return true; }
+  }
+  return false;
+}
+
+/* 建好识别器（含下载 wasm / 模型）。页面加载后会在后台预热，
+   这样点 HANDS 时模型已经在内存里，不用再等 */
+async function warmHands() {
+  if (CAM.hands) return true;
+  if (!(await loadHandsLib())) { CAM.netFail = true; return false; }
+  try {
+    CAM.hands = new window.Hands({ locateFile: function (f) { return HANDS_BASE + f; } });
+    CAM.hands.setOptions({
+      selfieMode: true,
+      maxNumHands: 1,
+      modelComplexity: 0,
+      minDetectionConfidence: 0.6,
+      minTrackingConfidence: 0.5
+    });
+    CAM.hands.onResults(onHands);
+    return true;
+  } catch (e) {
+    CAM.hands = null;
+    return false;
+  }
+}
+
+/* 打开摄像头：优先用户选的设备 → 系统默认设备 → 逐个设备试。
+/* 打开摄像头：让系统挑默认摄像头即可；失败再退回最简单的 video:true。
+   多摄像头时系统给的默认设备通常就是正确的那个。 */
+async function openCameraStream() {
+  var md = navigator.mediaDevices;
+  var tries = [
+    { audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } },
+    { audio: false, video: true }
+  ];
+  var firstErr = null;
+  for (var i = 0; i < tries.length; i++) {
+    try {
+      var s = await md.getUserMedia(tries[i]);
+      var tr = s.getVideoTracks()[0];
+      var st = tr && tr.getSettings ? tr.getSettings() : {};
+      return { stream: s, id: st.deviceId || '', label: (tr && tr.label) || '' };
+    } catch (e) { if (!firstErr) firstErr = e; }
+  }
+  throw firstErr || new Error('no camera');
+}
+async function startCamera() {
+  if (CAM.on) return;
+  var panel = $('#camPanel');
+  panel.classList.add('on');
+  panel.classList.remove('fail');
+  $('#btnCam').setAttribute('data-on', '1');
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setCam('这个浏览器没有摄像头接口，点一下贺卡');
+    panel.classList.add('fail');
+    CAM.fallback = true;
+    return;
+  }
+
+  setCam('正在连接摄像头…');
+  try {
+    var got = await openCameraStream();
+    CAM.stream = got.stream;
+    CAM.camId = got.id;
+    CAM.camLabel = got.label;
+    CAM.mode = 'camera';
+  } catch (err) {
+    var nm = (err && err.name) || '';
+    CAM.lastCamErr = nm + ' ' + ((err && err.message) || '');
+    panel.classList.add('fail');
+    if (nm === 'NotAllowedError' || nm === 'SecurityError') {
+      setCam('摄像头被拦截了，在地址栏里允许一下');
+    } else if (nm === 'NotFoundError' || nm === 'DevicesNotFoundError' || nm === 'OverconstrainedError') {
+      setCam('没找到摄像头，点一下贺卡');
+    } else {
+      // 这台机器只有虚拟摄像头、或摄像头被别的软件占着，都会走到这里
+      setCam('摄像头启动失败 —— 点一下贺卡');
+    }
+    CAM.fallback = true;
+    if (!cardOpen) setHint('摄像头不可用，点一下贺卡打开');
+    return;
+  }
+
+  var v = $('#cam');
+  v.srcObject = CAM.stream;
+  v.muted = true;
+  try { await v.play(); } catch (e) { /* iOS 需要 user gesture，已由 click 触发 */ }
+
+  if (!CAM.hands) {
+    setCam('正在加载手势识别…');
+    CAM.warm = CAM.warm || warmHands();
+    if (!(await CAM.warm)) {
+      setCam(CAM.netFail ? '手势识别被网络拦了，点一下贺卡' : '手势识别失败，点一下贺卡');
+      CAM.fallback = true;
+      if (!cardOpen) setHint('手掌控制不可用，点一下贺卡打开');
+      return;
+    }
+  }
+  CAM.on = true;
+  CAM.last = 0;
+  CAM.busy = false;
+  setCam('张开手掌 ✋', false);
+  if (!cardOpen && !chaptersOn) setHint('张开手掌，贺卡就会打开');
+  loopCamera();
+
+  // 看门狗：10 秒没识别到手就明确告诉人怎么办，绝不无限“加载中”
+  setTimeout(function () {
+    if (CAM.on && !CAM.hand) setCam('张开手掌 ✋ · 或点一下贺卡', false);
+  }, 10000);
+}
+
+function stopCamera() {
+  CAM.on = false;
+  CAM.hand = false;
+  if (CAM.stream) {
+    var tracks = CAM.stream.getTracks();
+    for (var i = 0; i < tracks.length; i++) tracks[i].stop();
+    CAM.stream = null;
+  }
+  var v = $('#cam');
+  v.srcObject = null;
+  if (CAM.videoURL) { URL.revokeObjectURL(CAM.videoURL); CAM.videoURL = null; }
+  if (v.getAttribute('src')) { v.removeAttribute('src'); try { v.load(); } catch (e) {} }
+  CAM.mode = 'camera';
+  $('#camPanel').classList.remove('on');
+  $('#camPanel').classList.remove('fail');
+  $('#btnCam').setAttribute('data-on', '0');
+  setCam('摄像头未开启', false);
+  if (!cardOpen) setHint('点一下贺卡 · 或打开“手势”');
+}
+
+function loopCamera() {
+  if (!CAM.on) return;
+  var v = $('#cam');
+  var now = performance.now();
+  // 看门狗：send() 偶尔会永远不 resolve（图卡在 running 状态），
+  // 那样 busy 会一直是 true，整条手势链路就静默死掉。3 秒强制解锁。
+  if (CAM.busy && now - (CAM.sentAt || 0) > 3000) { CAM.busy = false; CAM.errs = (CAM.errs || 0) + 1; }
+  if (v.readyState >= 2 && v.videoWidth && !CAM.busy && now - (CAM.last || 0) > 95) {
+    CAM.last = now;
+    CAM.busy = true;
+    CAM.sentAt = now;
+    CAM.frames = (CAM.frames || 0) + 1;
+    CAM.hands.send({ image: v }).then(function () { CAM.busy = false; CAM.errs = 0; }, function (e) {
+      CAM.busy = false;
+      CAM.errs = (CAM.errs || 0) + 1;
+      CAM.lastErr = String((e && e.message) || e).slice(0, 90);
+      if (CAM.errs === 15) setCam('手势识别出错了，点一下贺卡');
+    });
+  }
+  requestAnimationFrame(loopCamera);
+}
+
+/* 手部判据：只看“手指伸展数 + 张开度”，不显示任何面积、坐标等读数 */
+function onHands(results) {
+  var lm = results.multiHandLandmarks && results.multiHandLandmarks[0];
+  // 模型还在热身时结果里没有 image，不能当成“没看到手”
+  if (!lm && results && !results.image) {
+    if (CAM.on) setCam('正在预热识别模型…', false);
+    return;
+  }
+  if (!lm) {
+    CAM.hand = false;
+    gest.cand = '';
+    CAM.dbg = { hands: 0, ext: 0, ratio: 0, kind: 'none' };
+    if (CAM.dbgEl) CAM.dbgEl.textContent = '未检测到手 · 画面里没有手掌';
+    if (CAM.on) setCam('张开手掌 ✋', false);
+    return;
+  }
+  CAM.hand = true;
+
+  var d = function (a, b) { return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0)); };
+  var wrist = lm[0];
+  var pairs = [[8, 6], [12, 10], [16, 14], [20, 18]];
+  var ext = 0;
+  for (var i = 0; i < pairs.length; i++) {
+    if (d(wrist, lm[pairs[i][0]]) > d(wrist, lm[pairs[i][1]]) * 1.16) ext++;
+  }
+  // 指尖离手腕的平均距离 / 掌心中指根到手腕的距离：
+  // 张开手掌大约 1.7~1.9，握拳大约 0.8（实测数据）
+  var tipRatio = (d(wrist, lm[8]) + d(wrist, lm[12]) + d(wrist, lm[16]) + d(wrist, lm[20])) / 4
+                 / (d(wrist, lm[9]) || 1e-6);
+
+  var kind = 'none';
+  // 张开手掌：四指都伸直，指尖明显伸到掌心之外
+  if (ext >= 4 && tipRatio > 1.35) kind = 'open';
+  // 握拳：手指几乎全收，指尖缩回掌心附近
+  else if (ext <= 1 && tipRatio < 1.3) kind = 'fist';
+
+  // 诊断读数（配合 ?dbg=1 或 window.__hb.dbg() 排查用，正常界面不显示）
+  CAM.dbg = { hands: (results.multiHandLandmarks || []).length, ext: ext, ratio: +tipRatio.toFixed(2), kind: kind };
+  if (CAM.dbgEl) CAM.dbgEl.textContent = '手 ' + CAM.dbg.hands + ' · 伸指 ' + ext + ' · ' + CAM.dbg.ratio + ' → ' + kind;
+
+  feedGesture(kind);
+
+  if (kind === 'open') setCam(cardOpen ? '检测到手掌' : '手掌已识别，正在打开', true);
+  else if (kind === 'fist') setCam(cardOpen ? '握拳，正在合上' : '检测到握拳', true);
+  else setCam('张开手掌 ✋', true);
+}
+
+/* 手势需要稳定保持一小会儿才动作，防止抖一下就把卡开了又合 */
+function feedGesture(kind) {
+  var now = performance.now();
+  if (kind !== gest.cand) { gest.cand = kind; gest.since = now; }
+  if (now - gest.since < 300) return;
+  if (now - gest.lastAct < 950) return;
+  if (kind === 'open' && !cardOpen) { gest.lastAct = now; openCard(); }
+  else if (kind === 'fist' && cardOpen) { gest.lastAct = now; closeCard(); }
+}
+
+/* ================================================================
+   5 · 背景音乐（Web Audio 合成 Happy Birthday，无需外部音频文件）
+   想换成自己的 mp3：把下面的 Music 换成 <audio> 即可
+   ================================================================ */
+var Music = (function () {
+  var ctx = null, master = null, playing = false, timer = null, enabled = CONFIG.musicOn;
+  var BPM = 104, beat = 60 / BPM;
+  var SONG = [
+    [67, .75], [67, .25], [69, 1], [67, 1], [72, 1], [71, 2],
+    [67, .75], [67, .25], [69, 1], [67, 1], [74, 1], [72, 2],
+    [67, .75], [67, .25], [79, 1], [76, 1], [72, 1], [71, 1], [69, 2],
+    [77, .75], [77, .25], [76, 1], [72, 1], [74, 1], [72, 2]
+  ];
+
+  function ensure() {
+    if (ctx) return ctx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = 0.0001;
+    master.connect(ctx.destination);
+    return ctx;
+  }
+
+  function note(midi, at, dur) {
+    var f = 440 * Math.pow(2, (midi - 69) / 12);
+    var g = ctx.createGain(); g.connect(master);
+    var lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.value = 3400; lp.Q.value = 0.4; lp.connect(g);
+
+    var o1 = ctx.createOscillator(); o1.type = 'triangle'; o1.frequency.value = f;
+    var o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = f * 2.004;
+    var g2 = ctx.createGain(); g2.gain.value = 0.15; o2.connect(g2); g2.connect(lp);
+    o1.connect(lp);
+
+    var peak = 0.12;
+    var hold = Math.max(0.35, dur * 1.9);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(peak, at + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0005, at + hold);
+    o1.start(at); o1.stop(at + hold + 0.3);
+    o2.start(at); o2.stop(at + hold + 0.3);
+  }
+
+  function schedule() {
+    if (!ctx || !playing) return;
+    var t0 = ctx.currentTime + 0.12, cursor = 0, i;
+    for (i = 0; i < SONG.length; i++) {
+      note(SONG[i][0], t0 + cursor * beat, SONG[i][1] * beat);
+      cursor += SONG[i][1];
+    }
+    var total = cursor * beat + 1.6;
+    timer = setTimeout(function () { if (playing) schedule(); }, total * 1000);
+  }
+
+  function start() {
+    if (!enabled) return;
+    if (!ensure()) return;
+    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
+    if (playing) return;
+    playing = true;
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 1.0);
+    schedule();
+  }
+
+  function fadeOut() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (!playing) return;
+    playing = false;
+    if (ctx && master) {
+      master.gain.cancelScheduledValues(ctx.currentTime);
+      master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.3);
+    }
+  }
+
+  return {
+    start: start,
+    fadeOut: fadeOut,
+    isEnabled: function () { return enabled; },
+    toggle: function () {
+      enabled = !enabled;
+      if (enabled) { if (cardOpen) start(); }
+      else fadeOut();
+      return enabled;
+    },
+    resume: function () {
+      if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
+      if (enabled && cardOpen && !playing) start();
+    }
+  };
+})();
+
+/* ================================================================
+   6 · 照片上传 / 放大弹窗
+   ================================================================ */
+function fileToPhoto(file) {
+  return new Promise(function (resolve) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      var s = Math.min(img.naturalWidth, img.naturalHeight);
+      var sq = makeCanvas(720, 720);
+      var g = sq.getContext('2d');
+      g.fillStyle = '#120c16'; g.fillRect(0, 0, 720, 720);
+      g.drawImage(img,
+        (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s,
+        0, 0, 720, 720);
+      resolve({ full: url, thumb: sq, w: img.naturalWidth, h: img.naturalHeight, name: file.name });
+    };
+    img.onerror = function () { resolve(null); };
+    img.src = url;
+  });
+}
+
+/* ---------- 把照片传到你自己的网站空间（和 up.php 一起放） ----------
+   二维码只有 2.9KB，装不下照片，所以照片先存到网上，
+   二维码里只带照片编号，收卡人扫码时按编号取图。 */
+var UP_URL = 'up.php';          // 上传接口，和 birthday-3d.html 放同一目录
+var UPLOADING = 0;              // 正在上传的张数
+
+function uploadPhoto(p) {
+  if (!p || p.id || !/^blob:/.test(String(p.full || ''))) return Promise.resolve(p && p.id || '');
+  if (!/^https?:/.test(location.protocol)) return Promise.resolve('');
+  UPLOADING++;
+  updateDock();
+  return new Promise(function (resolve) {
+    var img = new Image();
+    img.onload = function () {
+      var max = 1400;
+      var k = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      var w = Math.max(1, Math.round((img.naturalWidth || 1) * k));
+      var h = Math.max(1, Math.round((img.naturalHeight || 1) * k));
+      var c = makeCanvas(w, h);
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      var data = c.toDataURL('image/jpeg', 0.85);
+      fetch(UP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: 'data=' + encodeURIComponent(data)
+      }).then(function (r) { return r.json(); })
+        .then(function (o) { resolve(o && o.ok && o.id ? String(o.id) : ''); })
+        .catch(function () { resolve(''); });
+    };
+    img.onerror = function () { resolve(''); };
+    img.src = p.full;
+  }).then(function (id) {
+    UPLOADING--;
+    if (id) p.id = id;
+    else p.upErr = true;          // 网站没有 up.php（纯静态站）：标记一下，别再等它
+    updateDock();
+    return id;
+  });
+}
+
+/* 还有几张没传完 / 没传上 */
+function photosPending() {
+  var n = 0;
+  for (var i = 0; i < PHOTOS.length; i++) {
+    var p = PHOTOS[i];
+    if (/^blob:/.test(String(p.full || '')) && !p.id && !p.upErr) n++;
+  }
+  return n;
+}
+function photoIds() {
+  var out = [];
+  for (var i = 0; i < PHOTOS.length; i++) if (PHOTOS[i].id) out.push(PHOTOS[i].id);
+  return out;
+}
+
+function updateDock() {
+  var n = PHOTOS.length;
+  if (UPLOADING > 0) { $('#dockCount').textContent = '上传照片中…'; return; }
+  $('#dockCount').textContent = n ? (n + ' 张照片') : '还没有照片';
+}
+
+function applyPhotosChanged() {
+  updateDock();
+  rebuildHeart(false);
+  rebuildSingle();
+  if (cardOpen && chaptersOn && chIdx === 0) {
+    replayHeart();
+    setHint(PHOTOS.length ? '拖动可以转动贺卡' : '添加照片，把爱心填满');
+  }
+}
+
+$('#fileIn').addEventListener('change', async function (e) {
+  var files = Array.prototype.slice.call(e.target.files || []).filter(function (f) {
+    return f.type.indexOf('image/') === 0;
+  });
+  if (!files.length) return;
+  $('#dockCount').textContent = '读取中…';
+  var fresh = [];
+  for (var i = 0; i < files.length; i++) {
+    var p = await fileToPhoto(files[i]);
+    if (p) { PHOTOS.push(p); fresh.push(p); }
+  }
+  e.target.value = '';
+  applyPhotosChanged();
+  // 传到网站上，拿回照片编号（二维码里带的就是这些编号）
+  for (var j = 0; j < fresh.length; j++) await uploadPhoto(fresh[j]);
+  applyPhotosChanged();
+});
+
+/* 放大弹窗 */
+function openModal(url) {
+  if (!url) return;
+  $('#mImg').src = url;
+  $('#modal').classList.add('on');
+}
+function closeModal() { $('#modal').classList.remove('on'); }
+$('#modal').addEventListener('click', closeModal);
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+
+/* ================================================================
+   7 · 拖动旋转 / 点击
+   ================================================================ */
+var raycaster = null; // THREE 到位后在 bindUI 里创建
+var drag = null;
+
+/* 文案输入框：字太长就自动缩字号，别被截断 */
+function fitCaption() {
+  var el = $('#capIn');
+  if (!el || !el.clientWidth) return;
+  el.style.fontSize = '16px';
+  var size = 16, guard = 0;
+  while (el.scrollWidth > el.clientWidth + 1 && size > 11 && guard < 14) {
+    size -= 0.7;
+    el.style.fontSize = size.toFixed(1) + 'px';
+    guard++;
+  }
+}
+
+function bindUI() {
+  raycaster = new THREE.Raycaster();
+  var canvas = $('#gl');
+
+  canvas.addEventListener('pointerdown', function (e) {
+    drag = {
+      x: e.clientX, y: e.clientY,
+      rotY: stage.rotation.y, rotX: stage.rotation.x,
+      moved: 0, t: performance.now()
+    };
+    canvas.classList.add('dragging');
+  });
+
+  window.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+    stage.rotation.y = clamp(drag.rotY + dx * 0.0055, -0.95, 0.95);
+    stage.rotation.x = clamp(drag.rotX + dy * 0.0028, -0.35, 0.35);
+  });
+
+  window.addEventListener('pointerup', function (e) {
+    if (!drag) return;
+    canvas.classList.remove('dragging');
+    var tap = drag.moved < 8 && performance.now() - drag.t < 500;
+    drag = null;
+    if (tap) tapAt(e.clientX, e.clientY);
+  });
+  window.addEventListener('pointercancel', function () { drag = null; canvas.classList.remove('dragging'); });
+
+  // 首次交互解锁音频（浏览器自动播放策略）
+  window.addEventListener('pointerdown', function once() {
+    Music.resume();
+  }, { passive: true });
+
+  // 顶部按钮
+  $('#btnCam').addEventListener('click', function () {
+    if (CAM.on) stopCamera(); else startCamera();
+  });
+
+  $('#btnSound').addEventListener('click', function () {
+    var on = Music.toggle();
+    var b = $('#btnSound');
+    b.textContent = on ? '音乐开' : '音乐关';
+    b.setAttribute('data-on', on ? '1' : '0');
+  });
+
+  // 章节圆点
+  var dots = $('#dots').children;
+  for (var i = 0; i < dots.length; i++) {
+    (function (idx) {
+      dots[idx].addEventListener('click', function () {
+        if (!chaptersOn) return;
+        setChapter(idx);
+      });
+    })(i);
+  }
+
+  // 第 2 章文案
+  var cap = $('#capIn');
+  cap.value = CONFIG.caption;
+  cap.addEventListener('input', function () { CONFIG.caption = cap.value; fitCaption(); });
+  setTimeout(fitCaption, 500);
+  window.addEventListener('resize', fitCaption);
+
+  // 声音开关初始状态
+  $('#btnSound').textContent = Music.isEnabled() ? '音乐开' : '音乐关';
+  $('#btnSound').setAttribute('data-on', Music.isEnabled() ? '1' : '0');
+
+  setHint('点一下贺卡 · 或打开“手势”');
+  setTimeout(function () { $('#dock').classList.add('on'); }, 1600);
+}
+
+function clickablePhotos() {
+  var out = [];
+  if (heartGroup.userData.fade > 0.4) {
+    for (var i = 0; i < photoMeshes.length; i++) {
+      if (photoMeshes[i].userData.chapter === 1) out.push(photoMeshes[i]);
+    }
+  }
+  if (singleGroup.userData.fade > 0.4) {
+    for (var j = 0; j < photoMeshes.length; j++) {
+      if (photoMeshes[j].userData.chapter === 2) out.push(photoMeshes[j]);
+    }
+  }
+  return out;
+}
+
+function tapAt(x, y) {
+  if ($('#modal').classList.contains('on')) { closeModal(); return; }
+  var vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+  var ndc = new THREE.Vector2(
+    (x / vw) * 2 - 1,
+    -(y / vh) * 2 + 1
+  );
+  raycaster.setFromCamera(ndc, camera);
+  var hits = raycaster.intersectObjects(clickablePhotos(), false);
+  if (hits.length) {
+    var idx = hits[0].object.userData.photoIndex;
+    if (idx >= 0 && PHOTOS[idx]) { openModal(PHOTOS[idx].full); return; }
+  }
+  // 没点中照片，且卡还合着 → 开卡（没有摄像头时的兜底）
+  if (!cardOpen) openCard();
+}
+
+/* ================================================================
+   8 · 每帧更新
+   ================================================================ */
+var prevOpen = false, openAt = -99;
+
+function tick() {
+  requestAnimationFrame(tick);
+  var now = performance.now() / 1000;
+  var dt = Math.min(0.05, now - (lastT || now));
+  lastT = now;
+  clock += dt;
+
+  if (cardOpen && !prevOpen) { openAt = clock; confettiFired = false; }
+  prevOpen = cardOpen;
+
+  // 封面翻开
+  openP = lerp(openP, cardOpen ? 1 : 0, Math.min(1, dt * 3.0));
+  coverPivot.rotation.x = openP * 2.06;
+  cardRoot.position.y = Math.sin(clock * 0.9) * 0.025 * (1 - openP);
+
+  // 彩带
+  if (openP > 0.32 && !confettiFired && cardOpen) spawnConfetti();
+
+  // 进入章节（开卡后停 2.2 秒再切到第 1 章）
+  if (cardOpen && openP > 0.9 && !chaptersOn && clock - openAt > 3.4) {
+    chaptersOn = true;
+    setChapter(0);
+    $('#dots').classList.add('on');
+    $('#capWrap').classList.remove('on');
+    setHint('拖动可以转动贺卡');
+  }
+  if (!cardOpen && chaptersOn && openP < 0.6) {
+    chaptersOn = false;
+    setChapter(-1);
+    $('#dots').classList.remove('on');
+    setHint('张开手掌，贺卡就会打开');
+    // 合上贺卡时，第 4 屏也一起收起，下次重来
+    if (typeof hideWishPanel === 'function') hideWishPanel();
+    PERSON.shown = false;
+  }
+
+  // 自动轮换（第 4 屏打开时暂停，避免客户正在填写就跳走）
+  if (chaptersOn && chIdx >= 0 && !PAUSE_CH && (clock - chT0) * 1000 > chDur[chIdx]) {
+    setChapter((chIdx + 1) % 3);
+  }
+
+  // 进入章节后贺卡淡出，只留星空与照片
+  cardFade = lerp(cardFade, chaptersOn ? 0 : 1, Math.min(1, dt * 2.6));
+  cardRoot.visible = cardFade > 0.015;
+  if (cardRoot.visible) {
+    for (var cm = 0; cm < cardMats.length; cm++) {
+      cardMats[cm].opacity = cardMats[cm].userData.base * cardFade;
+    }
+    var sT = 1;
+    cardRoot.scale.set(sT, sT, sT);
+    cardRoot.position.z = (1 - cardFade) * -1.4;
+  }
+
+  // 章节淡入淡出
+  var groups = [heartGroup, singleGroup, cakeGroup];
+  for (var gi = 0; gi < groups.length; gi++) {
+    var g = groups[gi];
+    var f = lerp(g.userData.fade, g.userData.target, Math.min(1, dt * 3.4));
+    g.userData.fade = f;
+    g.visible = f > 0.008;
+    if (g.visible) {
+      for (var mi = 0; mi < g.userData.mats.length; mi++) {
+        var mm = g.userData.mats[mi];
+        mm.opacity = mm.userData.base * f;
+      }
+    }
+  }
+
+  // 第 1 章：照片从四周汇聚成爱心
+  if (heartGroup.userData.fade > 0.02) {
+    var box = heartGroup.userData.photos;
+    for (var i = 0; i < box.children.length; i++) {
+      var m = box.children[i], u = m.userData;
+      var p = clamp((clock - u.t0 - u.delay) / 1.25, 0, 1);
+      var e = easeOut(p);
+      m.position.lerpVectors(u.from, u.target, e);
+      m.rotation.z = lerp(m.rotation.z, u.baseRot + Math.sin(clock * 0.7 + u.seed) * 0.06, Math.min(1, dt * 2.2));
+      m.scale.setScalar(lerp(0.35, 1, e));
+      m.material.opacity = e * heartGroup.userData.fade;
+      if (p >= 1) m.position.y = u.target.y + Math.sin(clock * 0.8 + u.seed) * 0.022;
+    }
+    if (ringPts) { ringPts.rotation.z = Math.sin(clock * 0.3) * 0.015; }
+  }
+
+  // 第 3 章：蜡烛一根根点起来 → 年龄浮现
+  if (cakeGroup.userData.fade > 0.05) {
+    var t = clock - cakeT0;
+    var lit = 0;
+    for (var ci = 0; ci < candles.length; ci++) {
+      var c = candles[ci];
+      if (t > 0.9 + ci * 0.62) {
+        c.lit = true; lit++;
+        var s = 1 + Math.sin(clock * 9 + c.flame.userData.seed) * 0.09;
+        c.flame.scale.set(0.11 * s, 0.175 * s, 1);
+        c.flame.material.opacity = 0.92 * cakeGroup.userData.fade;
+        if (c.halo) c.halo.material.opacity = (0.3 + Math.sin(clock * 7 + c.flame.userData.seed) * 0.05) * cakeGroup.userData.fade;
+      }
+    }
+    cakeLight.intensity = 0.12 + lit * 0.17 + Math.sin(clock * 11) * 0.04;
+
+    ageP = lerp(ageP, lit === candles.length ? 1 : 0, Math.min(1, dt * 2.0));
+    var sc = Math.max(0.001, ageP);
+    ageSprite.scale.set(1.52 * sc, 0.76 * sc, 1);
+    ageSprite.material.opacity = ageP * cakeGroup.userData.fade;
+    ageSprite.position.y = 1.46 + Math.sin(clock * 0.9) * 0.045 + (1 - ageP) * 0.42;
+
+    sparkles.material.opacity = ageP * 0.72 * cakeGroup.userData.fade;
+    if (ageP > 0.02) {
+      var arr = sparkles.geometry.attributes.position.array;
+      for (var si = 0; si < arr.length; si += 3) {
+        arr[si + 1] += dt * 0.24;
+        if (arr[si + 1] > 2.5) arr[si + 1] = 0.4;
+      }
+      sparkles.geometry.attributes.position.needsUpdate = true;
+    }
+  }
+
+  // 第 3 章：蜡烛全亮、年龄浮现 → 稍等 1.4 秒自动进入第 4 屏（写祝福，只弹一次）
+  if (chaptersOn && chIdx === 2 && cardOpen && ageP > 0.96 && !PERSON.shown && !PERSON.fromLink) {
+    PERSON.shown = true;
+    setTimeout(function () {
+      if (typeof openWishPanel === 'function') openWishPanel();
+    }, 1400);
+  }
+
+  // 彩带
+  for (var fi = confetti.length - 1; fi >= 0; fi--) {
+    var sp = confetti[fi], cu = sp.userData;
+    cu.life += dt;
+    if (cu.life > cu.max) {
+      stage.remove(sp);
+      sp.material.dispose();
+      confetti.splice(fi, 1);
+      continue;
+    }
+    sp.position.addScaledVector(cu.v, dt);
+    cu.v.y -= 3.2 * dt;
+    cu.v.multiplyScalar(Math.max(0, 1 - 0.55 * dt));
+    sp.material.rotation += cu.spin * dt;
+    sp.material.opacity = cu.life > cu.max * 0.62
+      ? clamp(1 - (cu.life - cu.max * 0.62) / (cu.max * 0.38), 0, 1)
+      : 1;
+  }
+
+  // 星尘缓慢流动
+  if (dust) {
+    dust.rotation.y += dt * 0.012;
+    dust.rotation.x = Math.sin(clock * 0.09) * 0.04;
+  }
+
+  renderer.render(scene, camera);
+}
+
+/* ================================================================
+   9 · 启动
+   ================================================================ */
+function loadScriptChain(urls) {
+  return new Promise(function (resolve, reject) {
+    var i = 0;
+    function next() {
+      if (i >= urls.length) { reject(new Error('all failed')); return; }
+      var s = document.createElement('script');
+      var settled = false;
+      var to = setTimeout(function () { if (settled) return; settled = true; s.remove(); next(); }, 12000);
+      s.src = urls[i++];
+      s.onload = function () { if (settled) return; settled = true; clearTimeout(to); resolve(); };
+      s.onerror = function () { if (settled) return; settled = true; clearTimeout(to); s.remove(); next(); };
+      document.head.appendChild(s);
+    }
+    next();
+  });
+}
+
+loadScriptChain(THREE_URLS).then(function () {
+  if (!window.THREE) throw new Error('three missing');
+  initScene();
+  bindUI();
+  requestAnimationFrame(tick);
+  setTimeout(function () { $('#loader').classList.add('off'); }, 420);
+  setTimeout(function () { $('#loader').style.display = 'none'; }, 1500);
+
+  // 后台预热手势模型（不占摄像头，只提前把 wasm / 模型下好）
+  setTimeout(function () { CAM.warm = CAM.warm || warmHands(); }, 2500);
+
+  // 自检 / 预览用参数：?demo=1 自动开卡，&ch=0|1|2 直接看某一章
+  // 例：birthday-3d.html?demo=1&ch=2
+  var qs = location.search;
+
+  // 诊断读数·开关：?dbg=1 时左上角显示实时读数（hands / 伸指数 / 张开度 → 判定）
+  if (/[?&]dbg=1/.test(qs)) {
+    var de = document.createElement('div');
+    de.style.cssText = 'position:fixed;left:8px;bottom:96px;z-index:99;padding:6px 9px;border-radius:8px;' +
+      'background:rgba(0,0,0,.62);border:1px solid rgba(240,196,122,.35);color:#f0d9b0;' +
+      'font:11px/1.5 ui-monospace,Consolas,monospace;pointer-events:none;white-space:pre';
+    de.textContent = '摄像头待机';
+    document.body.appendChild(de);
+    CAM.dbgEl = de;
+  }
+  if (/[?&]demo=1/.test(qs)) {
+    var m = qs.match(/[?&]ch=(\d)/);
+    var want = m ? parseInt(m[1], 10) : -1;
+    var pm = qs.match(/[?&]pics=([^&]+)/);
+    if (pm) {
+      var urls = decodeURIComponent(pm[1]).split('|');
+      window.__hb.addPhotos(urls);
+    }
+    setTimeout(function () { openCard(); }, 900);
+    if (want >= 0) {
+      setTimeout(function () { if (chaptersOn) setChapter(want); }, 4600);
+    }
+  }
+}).catch(function () {
+  $('#loaderTxt').innerHTML = 'Could not load the 3D engine.<br>Check the network and reload.';
+});
+
+/* 浏览器要求"用户手势"之后才允许出声：第一次点击 / 按键时补一次 resume，
+   这样即使是用手掌开卡（不算用户手势），点一下屏幕也能听到音乐 */
+['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+  window.addEventListener(ev, function () { if (cardOpen && CONFIG.musicOn) Music.start(); }, { passive: true });
+});
+
+/* 调试用（不影响正常交互） */window.__hb = {
+  open: function () { openCard(); },
+  close: function () { closeCard(); },
+  chapter: function (i) { setChapter(i); },
+  state: function () {
+    return { openP: +openP.toFixed(2), ch: chIdx, chapters: chaptersOn, photos: PHOTOS.length, cam: CAM.on, fallback: CAM.fallback };
+  },
+  dbg: function () {
+    var v = $('#cam');
+    return {
+      on: !!CAM.on, hand: !!CAM.hand, frames: CAM.frames || 0, errs: CAM.errs || 0,
+      busy: !!CAM.busy, lastErr: CAM.lastErr || '', gestures: CAM.dbg || null,
+      video: { w: v.videoWidth, h: v.videoHeight, rs: v.readyState, paused: v.paused },
+      stream: CAM.stream ? CAM.stream.getVideoTracks().map(function (t) { return t.label + ':' + t.readyState; }) : [],
+      camLabel: CAM.camLabel || '', lastCamErr: CAM.lastCamErr || '',
+      base: HANDS_BASE, camTxt: $('#camTxt').textContent
+    };
+  },
+  addPhotos: function (urls) {
+    var jobs = urls.map(function (u) {
+      return new Promise(function (res) {
+        var img = new Image(); img.crossOrigin = 'anonymous';
+        img.onload = function () {
+          var s = Math.min(img.naturalWidth, img.naturalHeight);
+          var sq = makeCanvas(720, 720), g = sq.getContext('2d');
+          g.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, 720, 720);
+          res({ full: u, thumb: sq, w: img.naturalWidth, h: img.naturalHeight, name: 'remote' });
+        };
+        img.onerror = function () { res(null); };
+        img.src = u;
+      });
+    });
+    return Promise.all(jobs).then(function (arr) {
+      arr.forEach(function (p) { if (p) PHOTOS.push(p); });
+      applyPhotosChanged();
+      return PHOTOS.length;
+    });
+  }
+};
+</script>
+<script>
+var qrcode = function() {
+
+  //---------------------------------------------------------------------
+  // qrcode
+  //---------------------------------------------------------------------
+
+  /**
+   * qrcode
+   * @param typeNumber 1 to 40
+   * @param errorCorrectionLevel 'L','M','Q','H'
+   */
+  var qrcode = function(typeNumber, errorCorrectionLevel) {
+
+    var PAD0 = 0xEC;
+    var PAD1 = 0x11;
+
+    var _typeNumber = typeNumber;
+    var _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
+    var _modules = null;
+    var _moduleCount = 0;
+    var _dataCache = null;
+    var _dataList = [];
+
+    var _this = {};
+
+    var makeImpl = function(test, maskPattern) {
+
+      _moduleCount = _typeNumber * 4 + 17;
+      _modules = function(moduleCount) {
+        var modules = new Array(moduleCount);
+        for (var row = 0; row < moduleCount; row += 1) {
+          modules[row] = new Array(moduleCount);
+          for (var col = 0; col < moduleCount; col += 1) {
+            modules[row][col] = null;
+          }
+        }
+        return modules;
+      }(_moduleCount);
+
+      setupPositionProbePattern(0, 0);
+      setupPositionProbePattern(_moduleCount - 7, 0);
+      setupPositionProbePattern(0, _moduleCount - 7);
+      setupPositionAdjustPattern();
+      setupTimingPattern();
+      setupTypeInfo(test, maskPattern);
+
+      if (_typeNumber >= 7) {
+        setupTypeNumber(test);
+      }
+
+      if (_dataCache == null) {
+        _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
+      }
+
+      mapData(_dataCache, maskPattern);
+    };
+
+    var setupPositionProbePattern = function(row, col) {
+
+      for (var r = -1; r <= 7; r += 1) {
+
+        if (row + r <= -1 || _moduleCount <= row + r) continue;
+
+        for (var c = -1; c <= 7; c += 1) {
+
+          if (col + c <= -1 || _moduleCount <= col + c) continue;
+
+          if ( (0 <= r && r <= 6 && (c == 0 || c == 6) )
+              || (0 <= c && c <= 6 && (r == 0 || r == 6) )
+              || (2 <= r && r <= 4 && 2 <= c && c <= 4) ) {
+            _modules[row + r][col + c] = true;
+          } else {
+            _modules[row + r][col + c] = false;
+          }
+        }
+      }
+    };
+
+    var getBestMaskPattern = function() {
+
+      var minLostPoint = 0;
+      var pattern = 0;
+
+      for (var i = 0; i < 8; i += 1) {
+
+        makeImpl(true, i);
+
+        var lostPoint = QRUtil.getLostPoint(_this);
+
+        if (i == 0 || minLostPoint > lostPoint) {
+          minLostPoint = lostPoint;
+          pattern = i;
+        }
+      }
+
+      return pattern;
+    };
+
+    var setupTimingPattern = function() {
+
+      for (var r = 8; r < _moduleCount - 8; r += 1) {
+        if (_modules[r][6] != null) {
+          continue;
+        }
+        _modules[r][6] = (r % 2 == 0);
+      }
+
+      for (var c = 8; c < _moduleCount - 8; c += 1) {
+        if (_modules[6][c] != null) {
+          continue;
+        }
+        _modules[6][c] = (c % 2 == 0);
+      }
+    };
+
+    var setupPositionAdjustPattern = function() {
+
+      var pos = QRUtil.getPatternPosition(_typeNumber);
+
+      for (var i = 0; i < pos.length; i += 1) {
+
+        for (var j = 0; j < pos.length; j += 1) {
+
+          var row = pos[i];
+          var col = pos[j];
+
+          if (_modules[row][col] != null) {
+            continue;
+          }
+
+          for (var r = -2; r <= 2; r += 1) {
+
+            for (var c = -2; c <= 2; c += 1) {
+
+              if (r == -2 || r == 2 || c == -2 || c == 2
+                  || (r == 0 && c == 0) ) {
+                _modules[row + r][col + c] = true;
+              } else {
+                _modules[row + r][col + c] = false;
+              }
+            }
+          }
+        }
+      }
+    };
+
+    var setupTypeNumber = function(test) {
+
+      var bits = QRUtil.getBCHTypeNumber(_typeNumber);
+
+      for (var i = 0; i < 18; i += 1) {
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+        _modules[Math.floor(i / 3)][i % 3 + _moduleCount - 8 - 3] = mod;
+      }
+
+      for (var i = 0; i < 18; i += 1) {
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+        _modules[i % 3 + _moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
+      }
+    };
+
+    var setupTypeInfo = function(test, maskPattern) {
+
+      var data = (_errorCorrectionLevel << 3) | maskPattern;
+      var bits = QRUtil.getBCHTypeInfo(data);
+
+      // vertical
+      for (var i = 0; i < 15; i += 1) {
+
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+
+        if (i < 6) {
+          _modules[i][8] = mod;
+        } else if (i < 8) {
+          _modules[i + 1][8] = mod;
+        } else {
+          _modules[_moduleCount - 15 + i][8] = mod;
+        }
+      }
+
+      // horizontal
+      for (var i = 0; i < 15; i += 1) {
+
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+
+        if (i < 8) {
+          _modules[8][_moduleCount - i - 1] = mod;
+        } else if (i < 9) {
+          _modules[8][15 - i - 1 + 1] = mod;
+        } else {
+          _modules[8][15 - i - 1] = mod;
+        }
+      }
+
+      // fixed module
+      _modules[_moduleCount - 8][8] = (!test);
+    };
+
+    var mapData = function(data, maskPattern) {
+
+      var inc = -1;
+      var row = _moduleCount - 1;
+      var bitIndex = 7;
+      var byteIndex = 0;
+      var maskFunc = QRUtil.getMaskFunction(maskPattern);
+
+      for (var col = _moduleCount - 1; col > 0; col -= 2) {
+
+        if (col == 6) col -= 1;
+
+        while (true) {
+
+          for (var c = 0; c < 2; c += 1) {
+
+            if (_modules[row][col - c] == null) {
+
+              var dark = false;
+
+              if (byteIndex < data.length) {
+                dark = ( ( (data[byteIndex] >>> bitIndex) & 1) == 1);
+              }
+
+              var mask = maskFunc(row, col - c);
+
+              if (mask) {
+                dark = !dark;
+              }
+
+              _modules[row][col - c] = dark;
+              bitIndex -= 1;
+
+              if (bitIndex == -1) {
+                byteIndex += 1;
+                bitIndex = 7;
+              }
+            }
+          }
+
+          row += inc;
+
+          if (row < 0 || _moduleCount <= row) {
+            row -= inc;
+            inc = -inc;
+            break;
+          }
+        }
+      }
+    };
+
+    var createBytes = function(buffer, rsBlocks) {
+
+      var offset = 0;
+
+      var maxDcCount = 0;
+      var maxEcCount = 0;
+
+      var dcdata = new Array(rsBlocks.length);
+      var ecdata = new Array(rsBlocks.length);
+
+      for (var r = 0; r < rsBlocks.length; r += 1) {
+
+        var dcCount = rsBlocks[r].dataCount;
+        var ecCount = rsBlocks[r].totalCount - dcCount;
+
+        maxDcCount = Math.max(maxDcCount, dcCount);
+        maxEcCount = Math.max(maxEcCount, ecCount);
+
+        dcdata[r] = new Array(dcCount);
+
+        for (var i = 0; i < dcdata[r].length; i += 1) {
+          dcdata[r][i] = 0xff & buffer.getBuffer()[i + offset];
+        }
+        offset += dcCount;
+
+        var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+        var rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
+
+        var modPoly = rawPoly.mod(rsPoly);
+        ecdata[r] = new Array(rsPoly.getLength() - 1);
+        for (var i = 0; i < ecdata[r].length; i += 1) {
+          var modIndex = i + modPoly.getLength() - ecdata[r].length;
+          ecdata[r][i] = (modIndex >= 0)? modPoly.getAt(modIndex) : 0;
+        }
+      }
+
+      var totalCodeCount = 0;
+      for (var i = 0; i < rsBlocks.length; i += 1) {
+        totalCodeCount += rsBlocks[i].totalCount;
+      }
+
+      var data = new Array(totalCodeCount);
+      var index = 0;
+
+      for (var i = 0; i < maxDcCount; i += 1) {
+        for (var r = 0; r < rsBlocks.length; r += 1) {
+          if (i < dcdata[r].length) {
+            data[index] = dcdata[r][i];
+            index += 1;
+          }
+        }
+      }
+
+      for (var i = 0; i < maxEcCount; i += 1) {
+        for (var r = 0; r < rsBlocks.length; r += 1) {
+          if (i < ecdata[r].length) {
+            data[index] = ecdata[r][i];
+            index += 1;
+          }
+        }
+      }
+
+      return data;
+    };
+
+    var createData = function(typeNumber, errorCorrectionLevel, dataList) {
+
+      var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, errorCorrectionLevel);
+
+      var buffer = qrBitBuffer();
+
+      for (var i = 0; i < dataList.length; i += 1) {
+        var data = dataList[i];
+        buffer.put(data.getMode(), 4);
+        buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber) );
+        data.write(buffer);
+      }
+
+      // calc num max data.
+      var totalDataCount = 0;
+      for (var i = 0; i < rsBlocks.length; i += 1) {
+        totalDataCount += rsBlocks[i].dataCount;
+      }
+
+      if (buffer.getLengthInBits() > totalDataCount * 8) {
+        throw 'code length overflow. ('
+          + buffer.getLengthInBits()
+          + '>'
+          + totalDataCount * 8
+          + ')';
+      }
+
+      // end code
+      if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+        buffer.put(0, 4);
+      }
+
+      // padding
+      while (buffer.getLengthInBits() % 8 != 0) {
+        buffer.putBit(false);
+      }
+
+      // padding
+      while (true) {
+
+        if (buffer.getLengthInBits() >= totalDataCount * 8) {
+          break;
+        }
+        buffer.put(PAD0, 8);
+
+        if (buffer.getLengthInBits() >= totalDataCount * 8) {
+          break;
+        }
+        buffer.put(PAD1, 8);
+      }
+
+      return createBytes(buffer, rsBlocks);
+    };
+
+    _this.addData = function(data, mode) {
+
+      mode = mode || 'Byte';
+
+      var newData = null;
+
+      switch(mode) {
+      case 'Numeric' :
+        newData = qrNumber(data);
+        break;
+      case 'Alphanumeric' :
+        newData = qrAlphaNum(data);
+        break;
+      case 'Byte' :
+        newData = qr8BitByte(data);
+        break;
+      case 'Kanji' :
+        newData = qrKanji(data);
+        break;
+      default :
+        throw 'mode:' + mode;
+      }
+
+      _dataList.push(newData);
+      _dataCache = null;
+    };
+
+    _this.isDark = function(row, col) {
+      if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
+        throw row + ',' + col;
+      }
+      return _modules[row][col];
+    };
+
+    _this.getModuleCount = function() {
+      return _moduleCount;
+    };
+
+    _this.make = function() {
+      if (_typeNumber < 1) {
+        var typeNumber = 1;
+
+        for (; typeNumber < 40; typeNumber++) {
+          var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, _errorCorrectionLevel);
+          var buffer = qrBitBuffer();
+
+          for (var i = 0; i < _dataList.length; i++) {
+            var data = _dataList[i];
+            buffer.put(data.getMode(), 4);
+            buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber) );
+            data.write(buffer);
+          }
+
+          var totalDataCount = 0;
+          for (var i = 0; i < rsBlocks.length; i++) {
+            totalDataCount += rsBlocks[i].dataCount;
+          }
+
+          if (buffer.getLengthInBits() <= totalDataCount * 8) {
+            break;
+          }
+        }
+
+        _typeNumber = typeNumber;
+      }
+
+      makeImpl(false, getBestMaskPattern() );
+    };
+
+    _this.createTableTag = function(cellSize, margin) {
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      var qrHtml = '';
+
+      qrHtml += '<table style="';
+      qrHtml += ' border-width: 0px; border-style: none;';
+      qrHtml += ' border-collapse: collapse;';
+      qrHtml += ' padding: 0px; margin: ' + margin + 'px;';
+      qrHtml += '">';
+      qrHtml += '<tbody>';
+
+      for (var r = 0; r < _this.getModuleCount(); r += 1) {
+
+        qrHtml += '<tr>';
+
+        for (var c = 0; c < _this.getModuleCount(); c += 1) {
+          qrHtml += '<td style="';
+          qrHtml += ' border-width: 0px; border-style: none;';
+          qrHtml += ' border-collapse: collapse;';
+          qrHtml += ' padding: 0px; margin: 0px;';
+          qrHtml += ' width: ' + cellSize + 'px;';
+          qrHtml += ' height: ' + cellSize + 'px;';
+          qrHtml += ' background-color: ';
+          qrHtml += _this.isDark(r, c)? '#000000' : '#ffffff';
+          qrHtml += ';';
+          qrHtml += '"/>';
+        }
+
+        qrHtml += '</tr>';
+      }
+
+      qrHtml += '</tbody>';
+      qrHtml += '</table>';
+
+      return qrHtml;
+    };
+
+    _this.createSvgTag = function(cellSize, margin, alt, title) {
+
+      var opts = {};
+      if (typeof arguments[0] == 'object') {
+        // Called by options.
+        opts = arguments[0];
+        // overwrite cellSize and margin.
+        cellSize = opts.cellSize;
+        margin = opts.margin;
+        alt = opts.alt;
+        title = opts.title;
+      }
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      // Compose alt property surrogate
+      alt = (typeof alt === 'string') ? {text: alt} : alt || {};
+      alt.text = alt.text || null;
+      alt.id = (alt.text) ? alt.id || 'qrcode-description' : null;
+
+      // Compose title property surrogate
+      title = (typeof title === 'string') ? {text: title} : title || {};
+      title.text = title.text || null;
+      title.id = (title.text) ? title.id || 'qrcode-title' : null;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var c, mc, r, mr, qrSvg='', rect;
+
+      rect = 'l' + cellSize + ',0 0,' + cellSize +
+        ' -' + cellSize + ',0 0,-' + cellSize + 'z ';
+
+      qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
+      qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : '';
+      qrSvg += ' viewBox="0 0 ' + size + ' ' + size + '" ';
+      qrSvg += ' preserveAspectRatio="xMinYMin meet"';
+      qrSvg += (title.text || alt.text) ? ' role="img" aria-labelledby="' +
+          escapeXml([title.id, alt.id].join(' ').trim() ) + '"' : '';
+      qrSvg += '>';
+      qrSvg += (title.text) ? '<title id="' + escapeXml(title.id) + '">' +
+          escapeXml(title.text) + '</title>' : '';
+      qrSvg += (alt.text) ? '<description id="' + escapeXml(alt.id) + '">' +
+          escapeXml(alt.text) + '</description>' : '';
+      qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
+      qrSvg += '<path d="';
+
+      for (r = 0; r < _this.getModuleCount(); r += 1) {
+        mr = r * cellSize + margin;
+        for (c = 0; c < _this.getModuleCount(); c += 1) {
+          if (_this.isDark(r, c) ) {
+            mc = c*cellSize+margin;
+            qrSvg += 'M' + mc + ',' + mr + rect;
+          }
+        }
+      }
+
+      qrSvg += '" stroke="transparent" fill="black"/>';
+      qrSvg += '</svg>';
+
+      return qrSvg;
+    };
+
+    _this.createDataURL = function(cellSize, margin) {
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var min = margin;
+      var max = size - margin;
+
+      return createDataURL(size, size, function(x, y) {
+        if (min <= x && x < max && min <= y && y < max) {
+          var c = Math.floor( (x - min) / cellSize);
+          var r = Math.floor( (y - min) / cellSize);
+          return _this.isDark(r, c)? 0 : 1;
+        } else {
+          return 1;
+        }
+      } );
+    };
+
+    _this.createImgTag = function(cellSize, margin, alt) {
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+
+      var img = '';
+      img += '<img';
+      img += '\u0020src="';
+      img += _this.createDataURL(cellSize, margin);
+      img += '"';
+      img += '\u0020width="';
+      img += size;
+      img += '"';
+      img += '\u0020height="';
+      img += size;
+      img += '"';
+      if (alt) {
+        img += '\u0020alt="';
+        img += escapeXml(alt);
+        img += '"';
+      }
+      img += '/>';
+
+      return img;
+    };
+
+    var escapeXml = function(s) {
+      var escaped = '';
+      for (var i = 0; i < s.length; i += 1) {
+        var c = s.charAt(i);
+        switch(c) {
+        case '<': escaped += '&lt;'; break;
+        case '>': escaped += '&gt;'; break;
+        case '&': escaped += '&amp;'; break;
+        case '"': escaped += '&quot;'; break;
+        default : escaped += c; break;
+        }
+      }
+      return escaped;
+    };
+
+    var _createHalfASCII = function(margin) {
+      var cellSize = 1;
+      margin = (typeof margin == 'undefined')? cellSize * 2 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var min = margin;
+      var max = size - margin;
+
+      var y, x, r1, r2, p;
+
+      var blocks = {
+        '██': '█',
+        '█ ': '▀',
+        ' █': '▄',
+        '  ': ' '
+      };
+
+      var blocksLastLineNoMargin = {
+        '██': '▀',
+        '█ ': '▀',
+        ' █': ' ',
+        '  ': ' '
+      };
+
+      var ascii = '';
+      for (y = 0; y < size; y += 2) {
+        r1 = Math.floor((y - min) / cellSize);
+        r2 = Math.floor((y + 1 - min) / cellSize);
+        for (x = 0; x < size; x += 1) {
+          p = '█';
+
+          if (min <= x && x < max && min <= y && y < max && _this.isDark(r1, Math.floor((x - min) / cellSize))) {
+            p = ' ';
+          }
+
+          if (min <= x && x < max && min <= y+1 && y+1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
+            p += ' ';
+          }
+          else {
+            p += '█';
+          }
+
+          // Output 2 characters per pixel, to create full square. 1 character per pixels gives only half width of square.
+          ascii += (margin < 1 && y+1 >= max) ? blocksLastLineNoMargin[p] : blocks[p];
+        }
+
+        ascii += '\n';
+      }
+
+      if (size % 2 && margin > 0) {
+        return ascii.substring(0, ascii.length - size - 1) + Array(size+1).join('▀');
+      }
+
+      return ascii.substring(0, ascii.length-1);
+    };
+
+    _this.createASCII = function(cellSize, margin) {
+      cellSize = cellSize || 1;
+
+      if (cellSize < 2) {
+        return _createHalfASCII(margin);
+      }
+
+      cellSize -= 1;
+      margin = (typeof margin == 'undefined')? cellSize * 2 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var min = margin;
+      var max = size - margin;
+
+      var y, x, r, p;
+
+      var white = Array(cellSize+1).join('██');
+      var black = Array(cellSize+1).join('  ');
+
+      var ascii = '';
+      var line = '';
+      for (y = 0; y < size; y += 1) {
+        r = Math.floor( (y - min) / cellSize);
+        line = '';
+        for (x = 0; x < size; x += 1) {
+          p = 1;
+
+          if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
+            p = 0;
+          }
+
+          // Output 2 characters per pixel, to create full square. 1 character per pixels gives only half width of square.
+          line += p ? white : black;
+        }
+
+        for (r = 0; r < cellSize; r += 1) {
+          ascii += line + '\n';
+        }
+      }
+
+      return ascii.substring(0, ascii.length-1);
+    };
+
+    _this.renderTo2dContext = function(context, cellSize) {
+      cellSize = cellSize || 2;
+      var length = _this.getModuleCount();
+      for (var row = 0; row < length; row++) {
+        for (var col = 0; col < length; col++) {
+          context.fillStyle = _this.isDark(row, col) ? 'black' : 'white';
+          context.fillRect(row * cellSize, col * cellSize, cellSize, cellSize);
+        }
+      }
+    }
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrcode.stringToBytes
+  //---------------------------------------------------------------------
+
+  qrcode.stringToBytesFuncs = {
+    'default' : function(s) {
+      var bytes = [];
+      for (var i = 0; i < s.length; i += 1) {
+        var c = s.charCodeAt(i);
+        bytes.push(c & 0xff);
+      }
+      return bytes;
+    }
+  };
+
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['default'];
+
+  //---------------------------------------------------------------------
+  // qrcode.createStringToBytes
+  //---------------------------------------------------------------------
+
+  /**
+   * @param unicodeData base64 string of byte array.
+   * [16bit Unicode],[16bit Bytes], ...
+   * @param numChars
+   */
+  qrcode.createStringToBytes = function(unicodeData, numChars) {
+
+    // create conversion map.
+
+    var unicodeMap = function() {
+
+      var bin = base64DecodeInputStream(unicodeData);
+      var read = function() {
+        var b = bin.read();
+        if (b == -1) throw 'eof';
+        return b;
+      };
+
+      var count = 0;
+      var unicodeMap = {};
+      while (true) {
+        var b0 = bin.read();
+        if (b0 == -1) break;
+        var b1 = read();
+        var b2 = read();
+        var b3 = read();
+        var k = String.fromCharCode( (b0 << 8) | b1);
+        var v = (b2 << 8) | b3;
+        unicodeMap[k] = v;
+        count += 1;
+      }
+      if (count != numChars) {
+        throw count + ' != ' + numChars;
+      }
+
+      return unicodeMap;
+    }();
+
+    var unknownChar = '?'.charCodeAt(0);
+
+    return function(s) {
+      var bytes = [];
+      for (var i = 0; i < s.length; i += 1) {
+        var c = s.charCodeAt(i);
+        if (c < 128) {
+          bytes.push(c);
+        } else {
+          var b = unicodeMap[s.charAt(i)];
+          if (typeof b == 'number') {
+            if ( (b & 0xff) == b) {
+              // 1byte
+              bytes.push(b);
+            } else {
+              // 2bytes
+              bytes.push(b >>> 8);
+              bytes.push(b & 0xff);
+            }
+          } else {
+            bytes.push(unknownChar);
+          }
+        }
+      }
+      return bytes;
+    };
+  };
+
+  //---------------------------------------------------------------------
+  // QRMode
+  //---------------------------------------------------------------------
+
+  var QRMode = {
+    MODE_NUMBER :    1 << 0,
+    MODE_ALPHA_NUM : 1 << 1,
+    MODE_8BIT_BYTE : 1 << 2,
+    MODE_KANJI :     1 << 3
+  };
+
+  //---------------------------------------------------------------------
+  // QRErrorCorrectionLevel
+  //---------------------------------------------------------------------
+
+  var QRErrorCorrectionLevel = {
+    L : 1,
+    M : 0,
+    Q : 3,
+    H : 2
+  };
+
+  //---------------------------------------------------------------------
+  // QRMaskPattern
+  //---------------------------------------------------------------------
+
+  var QRMaskPattern = {
+    PATTERN000 : 0,
+    PATTERN001 : 1,
+    PATTERN010 : 2,
+    PATTERN011 : 3,
+    PATTERN100 : 4,
+    PATTERN101 : 5,
+    PATTERN110 : 6,
+    PATTERN111 : 7
+  };
+
+  //---------------------------------------------------------------------
+  // QRUtil
+  //---------------------------------------------------------------------
+
+  var QRUtil = function() {
+
+    var PATTERN_POSITION_TABLE = [
+      [],
+      [6, 18],
+      [6, 22],
+      [6, 26],
+      [6, 30],
+      [6, 34],
+      [6, 22, 38],
+      [6, 24, 42],
+      [6, 26, 46],
+      [6, 28, 50],
+      [6, 30, 54],
+      [6, 32, 58],
+      [6, 34, 62],
+      [6, 26, 46, 66],
+      [6, 26, 48, 70],
+      [6, 26, 50, 74],
+      [6, 30, 54, 78],
+      [6, 30, 56, 82],
+      [6, 30, 58, 86],
+      [6, 34, 62, 90],
+      [6, 28, 50, 72, 94],
+      [6, 26, 50, 74, 98],
+      [6, 30, 54, 78, 102],
+      [6, 28, 54, 80, 106],
+      [6, 32, 58, 84, 110],
+      [6, 30, 58, 86, 114],
+      [6, 34, 62, 90, 118],
+      [6, 26, 50, 74, 98, 122],
+      [6, 30, 54, 78, 102, 126],
+      [6, 26, 52, 78, 104, 130],
+      [6, 30, 56, 82, 108, 134],
+      [6, 34, 60, 86, 112, 138],
+      [6, 30, 58, 86, 114, 142],
+      [6, 34, 62, 90, 118, 146],
+      [6, 30, 54, 78, 102, 126, 150],
+      [6, 24, 50, 76, 102, 128, 154],
+      [6, 28, 54, 80, 106, 132, 158],
+      [6, 32, 58, 84, 110, 136, 162],
+      [6, 26, 54, 82, 110, 138, 166],
+      [6, 30, 58, 86, 114, 142, 170]
+    ];
+    var G15 = (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0);
+    var G18 = (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0);
+    var G15_MASK = (1 << 14) | (1 << 12) | (1 << 10) | (1 << 4) | (1 << 1);
+
+    var _this = {};
+
+    var getBCHDigit = function(data) {
+      var digit = 0;
+      while (data != 0) {
+        digit += 1;
+        data >>>= 1;
+      }
+      return digit;
+    };
+
+    _this.getBCHTypeInfo = function(data) {
+      var d = data << 10;
+      while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
+        d ^= (G15 << (getBCHDigit(d) - getBCHDigit(G15) ) );
+      }
+      return ( (data << 10) | d) ^ G15_MASK;
+    };
+
+    _this.getBCHTypeNumber = function(data) {
+      var d = data << 12;
+      while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
+        d ^= (G18 << (getBCHDigit(d) - getBCHDigit(G18) ) );
+      }
+      return (data << 12) | d;
+    };
+
+    _this.getPatternPosition = function(typeNumber) {
+      return PATTERN_POSITION_TABLE[typeNumber - 1];
+    };
+
+    _this.getMaskFunction = function(maskPattern) {
+
+      switch (maskPattern) {
+
+      case QRMaskPattern.PATTERN000 :
+        return function(i, j) { return (i + j) % 2 == 0; };
+      case QRMaskPattern.PATTERN001 :
+        return function(i, j) { return i % 2 == 0; };
+      case QRMaskPattern.PATTERN010 :
+        return function(i, j) { return j % 3 == 0; };
+      case QRMaskPattern.PATTERN011 :
+        return function(i, j) { return (i + j) % 3 == 0; };
+      case QRMaskPattern.PATTERN100 :
+        return function(i, j) { return (Math.floor(i / 2) + Math.floor(j / 3) ) % 2 == 0; };
+      case QRMaskPattern.PATTERN101 :
+        return function(i, j) { return (i * j) % 2 + (i * j) % 3 == 0; };
+      case QRMaskPattern.PATTERN110 :
+        return function(i, j) { return ( (i * j) % 2 + (i * j) % 3) % 2 == 0; };
+      case QRMaskPattern.PATTERN111 :
+        return function(i, j) { return ( (i * j) % 3 + (i + j) % 2) % 2 == 0; };
+
+      default :
+        throw 'bad maskPattern:' + maskPattern;
+      }
+    };
+
+    _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
+      var a = qrPolynomial([1], 0);
+      for (var i = 0; i < errorCorrectLength; i += 1) {
+        a = a.multiply(qrPolynomial([1, QRMath.gexp(i)], 0) );
+      }
+      return a;
+    };
+
+    _this.getLengthInBits = function(mode, type) {
+
+      if (1 <= type && type < 10) {
+
+        // 1 - 9
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 10;
+        case QRMode.MODE_ALPHA_NUM : return 9;
+        case QRMode.MODE_8BIT_BYTE : return 8;
+        case QRMode.MODE_KANJI     : return 8;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else if (type < 27) {
+
+        // 10 - 26
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 12;
+        case QRMode.MODE_ALPHA_NUM : return 11;
+        case QRMode.MODE_8BIT_BYTE : return 16;
+        case QRMode.MODE_KANJI     : return 10;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else if (type < 41) {
+
+        // 27 - 40
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 14;
+        case QRMode.MODE_ALPHA_NUM : return 13;
+        case QRMode.MODE_8BIT_BYTE : return 16;
+        case QRMode.MODE_KANJI     : return 12;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else {
+        throw 'type:' + type;
+      }
+    };
+
+    _this.getLostPoint = function(qrcode) {
+
+      var moduleCount = qrcode.getModuleCount();
+
+      var lostPoint = 0;
+
+      // LEVEL1
+
+      for (var row = 0; row < moduleCount; row += 1) {
+        for (var col = 0; col < moduleCount; col += 1) {
+
+          var sameCount = 0;
+          var dark = qrcode.isDark(row, col);
+
+          for (var r = -1; r <= 1; r += 1) {
+
+            if (row + r < 0 || moduleCount <= row + r) {
+              continue;
+            }
+
+            for (var c = -1; c <= 1; c += 1) {
+
+              if (col + c < 0 || moduleCount <= col + c) {
+                continue;
+              }
+
+              if (r == 0 && c == 0) {
+                continue;
+              }
+
+              if (dark == qrcode.isDark(row + r, col + c) ) {
+                sameCount += 1;
+              }
+            }
+          }
+
+          if (sameCount > 5) {
+            lostPoint += (3 + sameCount - 5);
+          }
+        }
+      };
+
+      // LEVEL2
+
+      for (var row = 0; row < moduleCount - 1; row += 1) {
+        for (var col = 0; col < moduleCount - 1; col += 1) {
+          var count = 0;
+          if (qrcode.isDark(row, col) ) count += 1;
+          if (qrcode.isDark(row + 1, col) ) count += 1;
+          if (qrcode.isDark(row, col + 1) ) count += 1;
+          if (qrcode.isDark(row + 1, col + 1) ) count += 1;
+          if (count == 0 || count == 4) {
+            lostPoint += 3;
+          }
+        }
+      }
+
+      // LEVEL3
+
+      for (var row = 0; row < moduleCount; row += 1) {
+        for (var col = 0; col < moduleCount - 6; col += 1) {
+          if (qrcode.isDark(row, col)
+              && !qrcode.isDark(row, col + 1)
+              &&  qrcode.isDark(row, col + 2)
+              &&  qrcode.isDark(row, col + 3)
+              &&  qrcode.isDark(row, col + 4)
+              && !qrcode.isDark(row, col + 5)
+              &&  qrcode.isDark(row, col + 6) ) {
+            lostPoint += 40;
+          }
+        }
+      }
+
+      for (var col = 0; col < moduleCount; col += 1) {
+        for (var row = 0; row < moduleCount - 6; row += 1) {
+          if (qrcode.isDark(row, col)
+              && !qrcode.isDark(row + 1, col)
+              &&  qrcode.isDark(row + 2, col)
+              &&  qrcode.isDark(row + 3, col)
+              &&  qrcode.isDark(row + 4, col)
+              && !qrcode.isDark(row + 5, col)
+              &&  qrcode.isDark(row + 6, col) ) {
+            lostPoint += 40;
+          }
+        }
+      }
+
+      // LEVEL4
+
+      var darkCount = 0;
+
+      for (var col = 0; col < moduleCount; col += 1) {
+        for (var row = 0; row < moduleCount; row += 1) {
+          if (qrcode.isDark(row, col) ) {
+            darkCount += 1;
+          }
+        }
+      }
+
+      var ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+      lostPoint += ratio * 10;
+
+      return lostPoint;
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // QRMath
+  //---------------------------------------------------------------------
+
+  var QRMath = function() {
+
+    var EXP_TABLE = new Array(256);
+    var LOG_TABLE = new Array(256);
+
+    // initialize tables
+    for (var i = 0; i < 8; i += 1) {
+      EXP_TABLE[i] = 1 << i;
+    }
+    for (var i = 8; i < 256; i += 1) {
+      EXP_TABLE[i] = EXP_TABLE[i - 4]
+        ^ EXP_TABLE[i - 5]
+        ^ EXP_TABLE[i - 6]
+        ^ EXP_TABLE[i - 8];
+    }
+    for (var i = 0; i < 255; i += 1) {
+      LOG_TABLE[EXP_TABLE[i] ] = i;
+    }
+
+    var _this = {};
+
+    _this.glog = function(n) {
+
+      if (n < 1) {
+        throw 'glog(' + n + ')';
+      }
+
+      return LOG_TABLE[n];
+    };
+
+    _this.gexp = function(n) {
+
+      while (n < 0) {
+        n += 255;
+      }
+
+      while (n >= 256) {
+        n -= 255;
+      }
+
+      return EXP_TABLE[n];
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // qrPolynomial
+  //---------------------------------------------------------------------
+
+  function qrPolynomial(num, shift) {
+
+    if (typeof num.length == 'undefined') {
+      throw num.length + '/' + shift;
+    }
+
+    var _num = function() {
+      var offset = 0;
+      while (offset < num.length && num[offset] == 0) {
+        offset += 1;
+      }
+      var _num = new Array(num.length - offset + shift);
+      for (var i = 0; i < num.length - offset; i += 1) {
+        _num[i] = num[i + offset];
+      }
+      return _num;
+    }();
+
+    var _this = {};
+
+    _this.getAt = function(index) {
+      return _num[index];
+    };
+
+    _this.getLength = function() {
+      return _num.length;
+    };
+
+    _this.multiply = function(e) {
+
+      var num = new Array(_this.getLength() + e.getLength() - 1);
+
+      for (var i = 0; i < _this.getLength(); i += 1) {
+        for (var j = 0; j < e.getLength(); j += 1) {
+          num[i + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i) ) + QRMath.glog(e.getAt(j) ) );
+        }
+      }
+
+      return qrPolynomial(num, 0);
+    };
+
+    _this.mod = function(e) {
+
+      if (_this.getLength() - e.getLength() < 0) {
+        return _this;
+      }
+
+      var ratio = QRMath.glog(_this.getAt(0) ) - QRMath.glog(e.getAt(0) );
+
+      var num = new Array(_this.getLength() );
+      for (var i = 0; i < _this.getLength(); i += 1) {
+        num[i] = _this.getAt(i);
+      }
+
+      for (var i = 0; i < e.getLength(); i += 1) {
+        num[i] ^= QRMath.gexp(QRMath.glog(e.getAt(i) ) + ratio);
+      }
+
+      // recursive call
+      return qrPolynomial(num, 0).mod(e);
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // QRRSBlock
+  //---------------------------------------------------------------------
+
+  var QRRSBlock = function() {
+
+    var RS_BLOCK_TABLE = [
+
+      // L
+      // M
+      // Q
+      // H
+
+      // 1
+      [1, 26, 19],
+      [1, 26, 16],
+      [1, 26, 13],
+      [1, 26, 9],
+
+      // 2
+      [1, 44, 34],
+      [1, 44, 28],
+      [1, 44, 22],
+      [1, 44, 16],
+
+      // 3
+      [1, 70, 55],
+      [1, 70, 44],
+      [2, 35, 17],
+      [2, 35, 13],
+
+      // 4
+      [1, 100, 80],
+      [2, 50, 32],
+      [2, 50, 24],
+      [4, 25, 9],
+
+      // 5
+      [1, 134, 108],
+      [2, 67, 43],
+      [2, 33, 15, 2, 34, 16],
+      [2, 33, 11, 2, 34, 12],
+
+      // 6
+      [2, 86, 68],
+      [4, 43, 27],
+      [4, 43, 19],
+      [4, 43, 15],
+
+      // 7
+      [2, 98, 78],
+      [4, 49, 31],
+      [2, 32, 14, 4, 33, 15],
+      [4, 39, 13, 1, 40, 14],
+
+      // 8
+      [2, 121, 97],
+      [2, 60, 38, 2, 61, 39],
+      [4, 40, 18, 2, 41, 19],
+      [4, 40, 14, 2, 41, 15],
+
+      // 9
+      [2, 146, 116],
+      [3, 58, 36, 2, 59, 37],
+      [4, 36, 16, 4, 37, 17],
+      [4, 36, 12, 4, 37, 13],
+
+      // 10
+      [2, 86, 68, 2, 87, 69],
+      [4, 69, 43, 1, 70, 44],
+      [6, 43, 19, 2, 44, 20],
+      [6, 43, 15, 2, 44, 16],
+
+      // 11
+      [4, 101, 81],
+      [1, 80, 50, 4, 81, 51],
+      [4, 50, 22, 4, 51, 23],
+      [3, 36, 12, 8, 37, 13],
+
+      // 12
+      [2, 116, 92, 2, 117, 93],
+      [6, 58, 36, 2, 59, 37],
+      [4, 46, 20, 6, 47, 21],
+      [7, 42, 14, 4, 43, 15],
+
+      // 13
+      [4, 133, 107],
+      [8, 59, 37, 1, 60, 38],
+      [8, 44, 20, 4, 45, 21],
+      [12, 33, 11, 4, 34, 12],
+
+      // 14
+      [3, 145, 115, 1, 146, 116],
+      [4, 64, 40, 5, 65, 41],
+      [11, 36, 16, 5, 37, 17],
+      [11, 36, 12, 5, 37, 13],
+
+      // 15
+      [5, 109, 87, 1, 110, 88],
+      [5, 65, 41, 5, 66, 42],
+      [5, 54, 24, 7, 55, 25],
+      [11, 36, 12, 7, 37, 13],
+
+      // 16
+      [5, 122, 98, 1, 123, 99],
+      [7, 73, 45, 3, 74, 46],
+      [15, 43, 19, 2, 44, 20],
+      [3, 45, 15, 13, 46, 16],
+
+      // 17
+      [1, 135, 107, 5, 136, 108],
+      [10, 74, 46, 1, 75, 47],
+      [1, 50, 22, 15, 51, 23],
+      [2, 42, 14, 17, 43, 15],
+
+      // 18
+      [5, 150, 120, 1, 151, 121],
+      [9, 69, 43, 4, 70, 44],
+      [17, 50, 22, 1, 51, 23],
+      [2, 42, 14, 19, 43, 15],
+
+      // 19
+      [3, 141, 113, 4, 142, 114],
+      [3, 70, 44, 11, 71, 45],
+      [17, 47, 21, 4, 48, 22],
+      [9, 39, 13, 16, 40, 14],
+
+      // 20
+      [3, 135, 107, 5, 136, 108],
+      [3, 67, 41, 13, 68, 42],
+      [15, 54, 24, 5, 55, 25],
+      [15, 43, 15, 10, 44, 16],
+
+      // 21
+      [4, 144, 116, 4, 145, 117],
+      [17, 68, 42],
+      [17, 50, 22, 6, 51, 23],
+      [19, 46, 16, 6, 47, 17],
+
+      // 22
+      [2, 139, 111, 7, 140, 112],
+      [17, 74, 46],
+      [7, 54, 24, 16, 55, 25],
+      [34, 37, 13],
+
+      // 23
+      [4, 151, 121, 5, 152, 122],
+      [4, 75, 47, 14, 76, 48],
+      [11, 54, 24, 14, 55, 25],
+      [16, 45, 15, 14, 46, 16],
+
+      // 24
+      [6, 147, 117, 4, 148, 118],
+      [6, 73, 45, 14, 74, 46],
+      [11, 54, 24, 16, 55, 25],
+      [30, 46, 16, 2, 47, 17],
+
+      // 25
+      [8, 132, 106, 4, 133, 107],
+      [8, 75, 47, 13, 76, 48],
+      [7, 54, 24, 22, 55, 25],
+      [22, 45, 15, 13, 46, 16],
+
+      // 26
+      [10, 142, 114, 2, 143, 115],
+      [19, 74, 46, 4, 75, 47],
+      [28, 50, 22, 6, 51, 23],
+      [33, 46, 16, 4, 47, 17],
+
+      // 27
+      [8, 152, 122, 4, 153, 123],
+      [22, 73, 45, 3, 74, 46],
+      [8, 53, 23, 26, 54, 24],
+      [12, 45, 15, 28, 46, 16],
+
+      // 28
+      [3, 147, 117, 10, 148, 118],
+      [3, 73, 45, 23, 74, 46],
+      [4, 54, 24, 31, 55, 25],
+      [11, 45, 15, 31, 46, 16],
+
+      // 29
+      [7, 146, 116, 7, 147, 117],
+      [21, 73, 45, 7, 74, 46],
+      [1, 53, 23, 37, 54, 24],
+      [19, 45, 15, 26, 46, 16],
+
+      // 30
+      [5, 145, 115, 10, 146, 116],
+      [19, 75, 47, 10, 76, 48],
+      [15, 54, 24, 25, 55, 25],
+      [23, 45, 15, 25, 46, 16],
+
+      // 31
+      [13, 145, 115, 3, 146, 116],
+      [2, 74, 46, 29, 75, 47],
+      [42, 54, 24, 1, 55, 25],
+      [23, 45, 15, 28, 46, 16],
+
+      // 32
+      [17, 145, 115],
+      [10, 74, 46, 23, 75, 47],
+      [10, 54, 24, 35, 55, 25],
+      [19, 45, 15, 35, 46, 16],
+
+      // 33
+      [17, 145, 115, 1, 146, 116],
+      [14, 74, 46, 21, 75, 47],
+      [29, 54, 24, 19, 55, 25],
+      [11, 45, 15, 46, 46, 16],
+
+      // 34
+      [13, 145, 115, 6, 146, 116],
+      [14, 74, 46, 23, 75, 47],
+      [44, 54, 24, 7, 55, 25],
+      [59, 46, 16, 1, 47, 17],
+
+      // 35
+      [12, 151, 121, 7, 152, 122],
+      [12, 75, 47, 26, 76, 48],
+      [39, 54, 24, 14, 55, 25],
+      [22, 45, 15, 41, 46, 16],
+
+      // 36
+      [6, 151, 121, 14, 152, 122],
+      [6, 75, 47, 34, 76, 48],
+      [46, 54, 24, 10, 55, 25],
+      [2, 45, 15, 64, 46, 16],
+
+      // 37
+      [17, 152, 122, 4, 153, 123],
+      [29, 74, 46, 14, 75, 47],
+      [49, 54, 24, 10, 55, 25],
+      [24, 45, 15, 46, 46, 16],
+
+      // 38
+      [4, 152, 122, 18, 153, 123],
+      [13, 74, 46, 32, 75, 47],
+      [48, 54, 24, 14, 55, 25],
+      [42, 45, 15, 32, 46, 16],
+
+      // 39
+      [20, 147, 117, 4, 148, 118],
+      [40, 75, 47, 7, 76, 48],
+      [43, 54, 24, 22, 55, 25],
+      [10, 45, 15, 67, 46, 16],
+
+      // 40
+      [19, 148, 118, 6, 149, 119],
+      [18, 75, 47, 31, 76, 48],
+      [34, 54, 24, 34, 55, 25],
+      [20, 45, 15, 61, 46, 16]
+    ];
+
+    var qrRSBlock = function(totalCount, dataCount) {
+      var _this = {};
+      _this.totalCount = totalCount;
+      _this.dataCount = dataCount;
+      return _this;
+    };
+
+    var _this = {};
+
+    var getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
+
+      switch(errorCorrectionLevel) {
+      case QRErrorCorrectionLevel.L :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+      case QRErrorCorrectionLevel.M :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+      case QRErrorCorrectionLevel.Q :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+      case QRErrorCorrectionLevel.H :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+      default :
+        return undefined;
+      }
+    };
+
+    _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
+
+      var rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
+
+      if (typeof rsBlock == 'undefined') {
+        throw 'bad rs block @ typeNumber:' + typeNumber +
+            '/errorCorrectionLevel:' + errorCorrectionLevel;
+      }
+
+      var length = rsBlock.length / 3;
+
+      var list = [];
+
+      for (var i = 0; i < length; i += 1) {
+
+        var count = rsBlock[i * 3 + 0];
+        var totalCount = rsBlock[i * 3 + 1];
+        var dataCount = rsBlock[i * 3 + 2];
+
+        for (var j = 0; j < count; j += 1) {
+          list.push(qrRSBlock(totalCount, dataCount) );
+        }
+      }
+
+      return list;
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // qrBitBuffer
+  //---------------------------------------------------------------------
+
+  var qrBitBuffer = function() {
+
+    var _buffer = [];
+    var _length = 0;
+
+    var _this = {};
+
+    _this.getBuffer = function() {
+      return _buffer;
+    };
+
+    _this.getAt = function(index) {
+      var bufIndex = Math.floor(index / 8);
+      return ( (_buffer[bufIndex] >>> (7 - index % 8) ) & 1) == 1;
+    };
+
+    _this.put = function(num, length) {
+      for (var i = 0; i < length; i += 1) {
+        _this.putBit( ( (num >>> (length - i - 1) ) & 1) == 1);
+      }
+    };
+
+    _this.getLengthInBits = function() {
+      return _length;
+    };
+
+    _this.putBit = function(bit) {
+
+      var bufIndex = Math.floor(_length / 8);
+      if (_buffer.length <= bufIndex) {
+        _buffer.push(0);
+      }
+
+      if (bit) {
+        _buffer[bufIndex] |= (0x80 >>> (_length % 8) );
+      }
+
+      _length += 1;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrNumber
+  //---------------------------------------------------------------------
+
+  var qrNumber = function(data) {
+
+    var _mode = QRMode.MODE_NUMBER;
+    var _data = data;
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return _data.length;
+    };
+
+    _this.write = function(buffer) {
+
+      var data = _data;
+
+      var i = 0;
+
+      while (i + 2 < data.length) {
+        buffer.put(strToNum(data.substring(i, i + 3) ), 10);
+        i += 3;
+      }
+
+      if (i < data.length) {
+        if (data.length - i == 1) {
+          buffer.put(strToNum(data.substring(i, i + 1) ), 4);
+        } else if (data.length - i == 2) {
+          buffer.put(strToNum(data.substring(i, i + 2) ), 7);
+        }
+      }
+    };
+
+    var strToNum = function(s) {
+      var num = 0;
+      for (var i = 0; i < s.length; i += 1) {
+        num = num * 10 + chatToNum(s.charAt(i) );
+      }
+      return num;
+    };
+
+    var chatToNum = function(c) {
+      if ('0' <= c && c <= '9') {
+        return c.charCodeAt(0) - '0'.charCodeAt(0);
+      }
+      throw 'illegal char :' + c;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrAlphaNum
+  //---------------------------------------------------------------------
+
+  var qrAlphaNum = function(data) {
+
+    var _mode = QRMode.MODE_ALPHA_NUM;
+    var _data = data;
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return _data.length;
+    };
+
+    _this.write = function(buffer) {
+
+      var s = _data;
+
+      var i = 0;
+
+      while (i + 1 < s.length) {
+        buffer.put(
+          getCode(s.charAt(i) ) * 45 +
+          getCode(s.charAt(i + 1) ), 11);
+        i += 2;
+      }
+
+      if (i < s.length) {
+        buffer.put(getCode(s.charAt(i) ), 6);
+      }
+    };
+
+    var getCode = function(c) {
+
+      if ('0' <= c && c <= '9') {
+        return c.charCodeAt(0) - '0'.charCodeAt(0);
+      } else if ('A' <= c && c <= 'Z') {
+        return c.charCodeAt(0) - 'A'.charCodeAt(0) + 10;
+      } else {
+        switch (c) {
+        case ' ' : return 36;
+        case '$' : return 37;
+        case '%' : return 38;
+        case '*' : return 39;
+        case '+' : return 40;
+        case '-' : return 41;
+        case '.' : return 42;
+        case '/' : return 43;
+        case ':' : return 44;
+        default :
+          throw 'illegal char :' + c;
+        }
+      }
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qr8BitByte
+  //---------------------------------------------------------------------
+
+  var qr8BitByte = function(data) {
+
+    var _mode = QRMode.MODE_8BIT_BYTE;
+    var _data = data;
+    var _bytes = qrcode.stringToBytes(data);
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return _bytes.length;
+    };
+
+    _this.write = function(buffer) {
+      for (var i = 0; i < _bytes.length; i += 1) {
+        buffer.put(_bytes[i], 8);
+      }
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrKanji
+  //---------------------------------------------------------------------
+
+  var qrKanji = function(data) {
+
+    var _mode = QRMode.MODE_KANJI;
+    var _data = data;
+
+    var stringToBytes = qrcode.stringToBytesFuncs['SJIS'];
+    if (!stringToBytes) {
+      throw 'sjis not supported.';
+    }
+    !function(c, code) {
+      // self test for sjis support.
+      var test = stringToBytes(c);
+      if (test.length != 2 || ( (test[0] << 8) | test[1]) != code) {
+        throw 'sjis not supported.';
+      }
+    }('\u53cb', 0x9746);
+
+    var _bytes = stringToBytes(data);
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return ~~(_bytes.length / 2);
+    };
+
+    _this.write = function(buffer) {
+
+      var data = _bytes;
+
+      var i = 0;
+
+      while (i + 1 < data.length) {
+
+        var c = ( (0xff & data[i]) << 8) | (0xff & data[i + 1]);
+
+        if (0x8140 <= c && c <= 0x9FFC) {
+          c -= 0x8140;
+        } else if (0xE040 <= c && c <= 0xEBBF) {
+          c -= 0xC140;
+        } else {
+          throw 'illegal char at ' + (i + 1) + '/' + c;
+        }
+
+        c = ( (c >>> 8) & 0xff) * 0xC0 + (c & 0xff);
+
+        buffer.put(c, 13);
+
+        i += 2;
+      }
+
+      if (i < data.length) {
+        throw 'illegal char at ' + (i + 1);
+      }
+    };
+
+    return _this;
+  };
+
+  //=====================================================================
+  // GIF Support etc.
+  //
+
+  //---------------------------------------------------------------------
+  // byteArrayOutputStream
+  //---------------------------------------------------------------------
+
+  var byteArrayOutputStream = function() {
+
+    var _bytes = [];
+
+    var _this = {};
+
+    _this.writeByte = function(b) {
+      _bytes.push(b & 0xff);
+    };
+
+    _this.writeShort = function(i) {
+      _this.writeByte(i);
+      _this.writeByte(i >>> 8);
+    };
+
+    _this.writeBytes = function(b, off, len) {
+      off = off || 0;
+      len = len || b.length;
+      for (var i = 0; i < len; i += 1) {
+        _this.writeByte(b[i + off]);
+      }
+    };
+
+    _this.writeString = function(s) {
+      for (var i = 0; i < s.length; i += 1) {
+        _this.writeByte(s.charCodeAt(i) );
+      }
+    };
+
+    _this.toByteArray = function() {
+      return _bytes;
+    };
+
+    _this.toString = function() {
+      var s = '';
+      s += '[';
+      for (var i = 0; i < _bytes.length; i += 1) {
+        if (i > 0) {
+          s += ',';
+        }
+        s += _bytes[i];
+      }
+      s += ']';
+      return s;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // base64EncodeOutputStream
+  //---------------------------------------------------------------------
+
+  var base64EncodeOutputStream = function() {
+
+    var _buffer = 0;
+    var _buflen = 0;
+    var _length = 0;
+    var _base64 = '';
+
+    var _this = {};
+
+    var writeEncoded = function(b) {
+      _base64 += String.fromCharCode(encode(b & 0x3f) );
+    };
+
+    var encode = function(n) {
+      if (n < 0) {
+        // error.
+      } else if (n < 26) {
+        return 0x41 + n;
+      } else if (n < 52) {
+        return 0x61 + (n - 26);
+      } else if (n < 62) {
+        return 0x30 + (n - 52);
+      } else if (n == 62) {
+        return 0x2b;
+      } else if (n == 63) {
+        return 0x2f;
+      }
+      throw 'n:' + n;
+    };
+
+    _this.writeByte = function(n) {
+
+      _buffer = (_buffer << 8) | (n & 0xff);
+      _buflen += 8;
+      _length += 1;
+
+      while (_buflen >= 6) {
+        writeEncoded(_buffer >>> (_buflen - 6) );
+        _buflen -= 6;
+      }
+    };
+
+    _this.flush = function() {
+
+      if (_buflen > 0) {
+        writeEncoded(_buffer << (6 - _buflen) );
+        _buffer = 0;
+        _buflen = 0;
+      }
+
+      if (_length % 3 != 0) {
+        // padding
+        var padlen = 3 - _length % 3;
+        for (var i = 0; i < padlen; i += 1) {
+          _base64 += '=';
+        }
+      }
+    };
+
+    _this.toString = function() {
+      return _base64;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // base64DecodeInputStream
+  //---------------------------------------------------------------------
+
+  var base64DecodeInputStream = function(str) {
+
+    var _str = str;
+    var _pos = 0;
+    var _buffer = 0;
+    var _buflen = 0;
+
+    var _this = {};
+
+    _this.read = function() {
+
+      while (_buflen < 8) {
+
+        if (_pos >= _str.length) {
+          if (_buflen == 0) {
+            return -1;
+          }
+          throw 'unexpected end of file./' + _buflen;
+        }
+
+        var c = _str.charAt(_pos);
+        _pos += 1;
+
+        if (c == '=') {
+          _buflen = 0;
+          return -1;
+        } else if (c.match(/^\s$/) ) {
+          // ignore if whitespace.
+          continue;
+        }
+
+        _buffer = (_buffer << 6) | decode(c.charCodeAt(0) );
+        _buflen += 6;
+      }
+
+      var n = (_buffer >>> (_buflen - 8) ) & 0xff;
+      _buflen -= 8;
+      return n;
+    };
+
+    var decode = function(c) {
+      if (0x41 <= c && c <= 0x5a) {
+        return c - 0x41;
+      } else if (0x61 <= c && c <= 0x7a) {
+        return c - 0x61 + 26;
+      } else if (0x30 <= c && c <= 0x39) {
+        return c - 0x30 + 52;
+      } else if (c == 0x2b) {
+        return 62;
+      } else if (c == 0x2f) {
+        return 63;
+      } else {
+        throw 'c:' + c;
+      }
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // gifImage (B/W)
+  //---------------------------------------------------------------------
+
+  var gifImage = function(width, height) {
+
+    var _width = width;
+    var _height = height;
+    var _data = new Array(width * height);
+
+    var _this = {};
+
+    _this.setPixel = function(x, y, pixel) {
+      _data[y * _width + x] = pixel;
+    };
+
+    _this.write = function(out) {
+
+      //---------------------------------
+      // GIF Signature
+
+      out.writeString('GIF87a');
+
+      //---------------------------------
+      // Screen Descriptor
+
+      out.writeShort(_width);
+      out.writeShort(_height);
+
+      out.writeByte(0x80); // 2bit
+      out.writeByte(0);
+      out.writeByte(0);
+
+      //---------------------------------
+      // Global Color Map
+
+      // black
+      out.writeByte(0x00);
+      out.writeByte(0x00);
+      out.writeByte(0x00);
+
+      // white
+      out.writeByte(0xff);
+      out.writeByte(0xff);
+      out.writeByte(0xff);
+
+      //---------------------------------
+      // Image Descriptor
+
+      out.writeString(',');
+      out.writeShort(0);
+      out.writeShort(0);
+      out.writeShort(_width);
+      out.writeShort(_height);
+      out.writeByte(0);
+
+      //---------------------------------
+      // Local Color Map
+
+      //---------------------------------
+      // Raster Data
+
+      var lzwMinCodeSize = 2;
+      var raster = getLZWRaster(lzwMinCodeSize);
+
+      out.writeByte(lzwMinCodeSize);
+
+      var offset = 0;
+
+      while (raster.length - offset > 255) {
+        out.writeByte(255);
+        out.writeBytes(raster, offset, 255);
+        offset += 255;
+      }
+
+      out.writeByte(raster.length - offset);
+      out.writeBytes(raster, offset, raster.length - offset);
+      out.writeByte(0x00);
+
+      //---------------------------------
+      // GIF Terminator
+      out.writeString(';');
+    };
+
+    var bitOutputStream = function(out) {
+
+      var _out = out;
+      var _bitLength = 0;
+      var _bitBuffer = 0;
+
+      var _this = {};
+
+      _this.write = function(data, length) {
+
+        if ( (data >>> length) != 0) {
+          throw 'length over';
+        }
+
+        while (_bitLength + length >= 8) {
+          _out.writeByte(0xff & ( (data << _bitLength) | _bitBuffer) );
+          length -= (8 - _bitLength);
+          data >>>= (8 - _bitLength);
+          _bitBuffer = 0;
+          _bitLength = 0;
+        }
+
+        _bitBuffer = (data << _bitLength) | _bitBuffer;
+        _bitLength = _bitLength + length;
+      };
+
+      _this.flush = function() {
+        if (_bitLength > 0) {
+          _out.writeByte(_bitBuffer);
+        }
+      };
+
+      return _this;
+    };
+
+    var getLZWRaster = function(lzwMinCodeSize) {
+
+      var clearCode = 1 << lzwMinCodeSize;
+      var endCode = (1 << lzwMinCodeSize) + 1;
+      var bitLength = lzwMinCodeSize + 1;
+
+      // Setup LZWTable
+      var table = lzwTable();
+
+      for (var i = 0; i < clearCode; i += 1) {
+        table.add(String.fromCharCode(i) );
+      }
+      table.add(String.fromCharCode(clearCode) );
+      table.add(String.fromCharCode(endCode) );
+
+      var byteOut = byteArrayOutputStream();
+      var bitOut = bitOutputStream(byteOut);
+
+      // clear code
+      bitOut.write(clearCode, bitLength);
+
+      var dataIndex = 0;
+
+      var s = String.fromCharCode(_data[dataIndex]);
+      dataIndex += 1;
+
+      while (dataIndex < _data.length) {
+
+        var c = String.fromCharCode(_data[dataIndex]);
+        dataIndex += 1;
+
+        if (table.contains(s + c) ) {
+
+          s = s + c;
+
+        } else {
+
+          bitOut.write(table.indexOf(s), bitLength);
+
+          if (table.size() < 0xfff) {
+
+            if (table.size() == (1 << bitLength) ) {
+              bitLength += 1;
+            }
+
+            table.add(s + c);
+          }
+
+          s = c;
+        }
+      }
+
+      bitOut.write(table.indexOf(s), bitLength);
+
+      // end code
+      bitOut.write(endCode, bitLength);
+
+      bitOut.flush();
+
+      return byteOut.toByteArray();
+    };
+
+    var lzwTable = function() {
+
+      var _map = {};
+      var _size = 0;
+
+      var _this = {};
+
+      _this.add = function(key) {
+        if (_this.contains(key) ) {
+          throw 'dup key:' + key;
+        }
+        _map[key] = _size;
+        _size += 1;
+      };
+
+      _this.size = function() {
+        return _size;
+      };
+
+      _this.indexOf = function(key) {
+        return _map[key];
+      };
+
+      _this.contains = function(key) {
+        return typeof _map[key] != 'undefined';
+      };
+
+      return _this;
+    };
+
+    return _this;
+  };
+
+  var createDataURL = function(width, height, getPixel) {
+    var gif = gifImage(width, height);
+    for (var y = 0; y < height; y += 1) {
+      for (var x = 0; x < width; x += 1) {
+        gif.setPixel(x, y, getPixel(x, y) );
+      }
+    }
+
+    var b = byteArrayOutputStream();
+    gif.write(b);
+
+    var base64 = base64EncodeOutputStream();
+    var bytes = b.toByteArray();
+    for (var i = 0; i < bytes.length; i += 1) {
+      base64.writeByte(bytes[i]);
+    }
+    base64.flush();
+
+    return 'data:image/gif;base64,' + base64;
+  };
+
+  //---------------------------------------------------------------------
+  // returns qrcode function.
+
+  return qrcode;
+}();
+</script>
+<script>
+/* ================================================================
+   10 · 贺卡码 + 管理模式
+   ----------------------------------------------------------------
+   流程（全过程只有「数字码」和「二维码」，界面上不出现任何网址）：
+
+     ① 客户在蛋糕动画后填【姓名 / 年龄 / 祝福语】→ 点「生成贺卡码」
+        → 得到 8 位纯数字贺卡码 + 一段三段式文字（姓名/年龄/祝福都在里面）
+        → 点「复制」，整段发给你（微信里发文字，不是链接）
+     ② 你点最后一屏的小心心 ♥ → 输密码进管理模式 → 粘贴客户发来的那一段
+        → 点「生成二维码」→ 二维码里装着这张贺卡的全部内容 → 保存图片
+     ③ 寿星扫码 → 直接打开 → 自动换上名字/年龄/祝福 → 自动开卡播动画
+
+   唯一的前提：二维码里只能装「一个能打开的地址」，所以要把这份 html
+   放到你的网站空间里（比如 https://你的域名/bday/），二维码就指向它。
+   放上去之后什么都不用改 —— 代码会自动取当前网址。
+   ================================================================ */
+var GATE = {
+  adminPass: 'cbr19960224',       // 管理员密码（想换就改这里）
+  codeLen  : 8,                   // 贺卡码位数（纯数字）
+  storeKey : 'hb3d.personal.v3'   // 本地存档键名
+};
+var WISH_MAX = 90;                // 祝福语上限（越短二维码越好扫）
+
+/* 如果你的网站地址是固定的，也可以写死在这里（例如 'https://abc.com/bday/'）；
+   留空 = 自动用当前页面的网址 */
+var SITE = '';
+
+var P_DEFAULT = { name: CONFIG.name, age: CONFIG.age, wish: CONFIG.wish };
+
+/* ================================================================
+   11 · 数字编码（纯十进制，不用字母，不会出现乱码）
+   ================================================================ */
+function numEnc(str) {
+  var s = unescape(encodeURIComponent(String(str)));   // 逐字节 0-255
+  var n = 0n, i;
+  for (i = 0; i < s.length; i++) n = n * 256n + BigInt(s.charCodeAt(i));
+  var len = String(s.length);
+  while (len.length < 3) len = '0' + len;              // 前 3 位是字节长度
+  return len + n.toString(10);
+}
+
+function numDec(code) {
+  var c = String(code || '').replace(/[^0-9]/g, '');
+  if (c.length < 4) return '';
+  try {
+    var len = parseInt(c.slice(0, 3), 10);
+    var n = BigInt(c.slice(3) || '0');
+    var bytes = [];
+    while (n > 0n) { bytes.unshift(Number(n % 256n)); n = n / 256n; }
+    while (bytes.length < len) bytes.unshift(0);
+    var out = '';
+    for (var i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+    return decodeURIComponent(escape(out));
+  } catch (e) { return ''; }
+}
+
+/* 贺卡码：8 位纯数字，第一位不会是 0 */
+function makeCode() {
+  var out = '123456789'.charAt(Math.floor(Math.random() * 9));
+  var pool = '0123456789';
+  if (window.crypto && crypto.getRandomValues) {
+    var buf = new Uint8Array(GATE.codeLen - 1);
+    crypto.getRandomValues(buf);
+    for (var i = 0; i < buf.length; i++) out += pool.charAt(buf[i] % 10);
+  } else {
+    for (var j = 1; j < GATE.codeLen; j++) out += pool.charAt(Math.floor(Math.random() * 10));
+  }
+  return out;
+}
+function fmtCode(c) {
+  var s = String(c || '').replace(/\D/g, '');
+  return s.length === 8 ? s.slice(0, 4) + ' ' + s.slice(4) : s;
+}
+function normCode(s) { return String(s || '').replace(/\D/g, '').slice(0, 12); }
+
+/* ================================================================
+   12 · 内容打包 / 解包
+   ================================================================ */
+/* 站点目录：部署到你的网站后就是 https://你的域名/bday/
+   本地 file:// 打开时没有可分享的网址，返回空字符串 */
+function siteBase() {
+  if (SITE) return SITE;
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return '';
+  return location.origin + location.pathname.replace(/[^\/]*$/, '');
+}
+
+/* 固定字段顺序，两端一致 */
+function payloadOf(d) {
+  var o = {
+    n: String(d.name || '').slice(0, 16),
+    a: parseInt(d.age, 10) || 0,
+    w: String(d.wish || '').slice(0, WISH_MAX),
+    i: normCode(d.code)
+  };
+  var ph = (d.photos || []).join('.');
+  if (ph) o.p = ph;                       // 照片编号（照片本身在网站的 photos/ 里）
+  return JSON.stringify(o);
+}
+
+/* 客户复制走的那段文字（三段式，微信里发文字，不带任何链接） */
+function blockOf(d) {
+  var s = '【贺卡码】' + fmtCode(d.code) + '\n'
+        + '姓名：' + d.name + '\n'
+        + '年龄：' + d.age + '\n'
+        + '祝福：' + d.wish;
+  if (d.photos && d.photos.length) s += '\n照片：' + d.photos.join('.');
+  return s;
+}
+
+/* 把客户发来的那段文字解析回姓名 / 年龄 / 祝福 */
+function parseBlock(raw) {
+  var s = String(raw || '').replace(/\r/g, '').trim();
+  if (!s) return null;
+
+  // 万一有人贴了二维码里的纯数字串，也能还原
+  if (/^[0-9 ]{20,}$/.test(s)) {
+    try {
+      var o = JSON.parse(numDec(s));
+      if (o && o.n) return { code: normCode(o.i) || makeCode(), name: o.n, age: parseInt(o.a, 10) || P_DEFAULT.age, wish: o.w || P_DEFAULT.wish };
+    } catch (e) {}
+    return null;
+  }
+
+  var codeM = s.match(/【?\s*贺卡码\s*】?\s*[:：]?\s*([0-9][0-9 \-]{5,20})/);
+  var code = codeM ? normCode(codeM[1]) : '';
+
+  var nameM = s.match(/姓\s*名\s*[:：]\s*([^\n]+)/);
+  var ageM = s.match(/年\s*龄\s*[:：]\s*([0-9]{1,3})/);
+  var wishM = s.match(/祝\s*福(?:语)?\s*[:：]\s*([\s\S]+)$/);
+  var phM = s.match(/照\s*片\s*[:：]\s*([0-9A-Za-z.]*)/);
+
+  var name = nameM ? nameM[1].trim().slice(0, 16) : '';
+  if (!name) return null;
+  var age = ageM ? parseInt(ageM[1], 10) : P_DEFAULT.age;
+  if (!isFinite(age) || age < 1 || age > 120) age = P_DEFAULT.age;
+  var wish = wishM ? wishM[1].replace(/\s+$/, '') : '';
+  wish = wish.replace(/\n*\s*照\s*片\s*[:：][0-9A-Za-z.\s]*$/, '').replace(/\s+$/, '');   // 祝福后面紧跟的照片行要切掉
+  var photos = phM && phM[1]
+    ? phM[1].split('.').filter(function (x) { return /^[0-9A-Za-z]{4,32}$/.test(x); })
+    : [];
+
+  return {
+    code: code || makeCode(),
+    name: name,
+    age: age,
+    wish: (wish || P_DEFAULT.wish).slice(0, WISH_MAX),
+    photos: photos
+  };
+}
+
+/* 二维码里装的东西：本站地址 + #c=纯数字内容 */
+function cardUrlOf(d) {
+  var b = siteBase();
+  if (!b) return '';
+  return b + '#c=' + numEnc(payloadOf(d));
+}
+
+/* ================================================================
+   12.5 · 贺卡码存到网站（客户存、作者和寿星取）
+   ----------------------------------------------------------------
+   客户点「生成贺卡码」→ 把姓名/年龄/祝福/照片编号存成 cards/<码>.json
+   作者输码 → 取回来 → 生成二维码（二维码里只有 #k=<码>，很短）
+   寿星扫码 → 打开页面 → 按码取回内容 → 播动画
+   ================================================================ */
+var CARD_API = 'card.php';
+
+function cardBody(d) {
+  return JSON.stringify({
+    n: String(d.name || '').slice(0, 16),
+    a: parseInt(d.age, 10) || 0,
+    w: String(d.wish || '').slice(0, WISH_MAX),
+    i: normCode(d.code),
+    p: (d.photos || []).join('.')
+  });
+}
+
+function saveCardToSite(d) {
+  return new Promise(function (resolve) {
+    if (!/^https?:/.test(location.protocol)) { resolve(false); return; }
+    var body = 'c=' + encodeURIComponent(d.code) + '&data=' + encodeURIComponent(cardBody(d));
+    fetch(CARD_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: body
+    }).then(function (r) { return r.json(); })
+      .then(function (o) { resolve(!!(o && o.ok)); })
+      .catch(function () { resolve(false); });
+  });
+}
+
+function loadCardFromSite(code) {
+  return new Promise(function (resolve) {
+    var c = normCode(code);
+    if (!c) { resolve(null); return; }
+    fetch(CARD_API + '?c=' + encodeURIComponent(c), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .then(function (o) {
+        if (!o || !o.n) { resolve(null); return; }
+        resolve({
+          name: String(o.n || '').slice(0, 16),
+          age: parseInt(o.a, 10) || 0,
+          wish: String(o.w || ''),
+          code: normCode(o.i || c) || c,
+          photos: String(o.p || '').split('.').filter(function (x) { return /^[0-9A-Za-z]{4,32}$/.test(x); })
+        });
+      })
+      .catch(function () { resolve(null); });
+  });
+}
+
+/* ================================================================
+   12.6 · 静态网站（GitHub Pages 之类，没有 PHP）专用：打包成一个 html 文件
+   ----------------------------------------------------------------
+   Pages 放不了 PHP，服务器存不了贺卡。改成这样：
+
+     客户点「生成贺卡码」→ 浏览器直接把整张贺卡（含照片）打包成
+     一个 12345678.html 下载下来 → 客户把这个文件 + 8 位码发给你
+     → 你把 12345678.html 传到网站根目录（拖进 GitHub 就行）
+     → 后台输 12345678 → 二维码指向 …/12345678.html → 寿星扫码看贺卡
+
+   文件是自带的：打开就有名字、祝福、照片，不依赖任何服务器。
+   ================================================================ */
+var CARD_FILE_MAX = 1100;        // 打包进文件时照片的最长边
+
+/* 把页面里的照片压成 dataURL，准备塞进文件 */
+function photoFileUrls() {
+  var jobs = (typeof PHOTOS !== 'undefined' ? PHOTOS : []).map(function (p) {
+    return new Promise(function (res) {
+      var img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function () {
+        try {
+          var k = Math.min(1, CARD_FILE_MAX / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          var w = Math.max(1, Math.round((img.naturalWidth || 1) * k));
+          var h = Math.max(1, Math.round((img.naturalHeight || 1) * k));
+          var c = makeCanvas(w, h);
+          c.getContext('2d').drawImage(img, 0, 0, w, h);
+          res(c.toDataURL('image/jpeg', 0.8));
+        } catch (e) { res(''); }
+      };
+      img.onerror = function () { res(''); };
+      img.src = p.full;
+    });
+  });
+  return Promise.all(jobs).then(function (arr) { return arr.filter(Boolean); });
+}
+
+/* 取自己这份页面的源码，把内容注入进去，变成一张独立的贺卡 */
+function buildCardFile(d, photos) {
+  var payload = { n: d.name, a: d.age, w: d.wish, i: d.code, ph: photos };
+  var json = JSON.stringify(payload).replace(/</g, '\\u003c');
+  var open = '<scr' + 'ipt>window.__CARD__=' + json + ';window.__CARD__.x=1;</scr' + 'ipt>';
+  return fetch(location.href.split('#')[0], { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw 0; return r.text(); })
+    .then(function (html) {
+      if (!html || html.indexOf('</head>') < 0) throw 0;
+      return new Blob([html.replace('</head>', open + '</head>')], { type: 'text/html;charset=utf-8' });
+    });
+}
+
+function downloadBlob(blob, name) {
+  var a = document.createElement('a');
+  var u = URL.createObjectURL(blob);
+  a.href = u; a.download = name; a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(u); if (a.parentNode) a.parentNode.removeChild(a); }, 5000);
+}
+
+/* 客户点「生成贺卡码」时，服务器存不上就走这里 */
+async function exportCardFile(d) {
+  setWpMsg('正在把照片打包进贺卡文件…');
+  var ph = await photoFileUrls();
+  var blob = null;
+  try { blob = await buildCardFile(d, ph); } catch (e) { blob = null; }
+  if (!blob) {
+    wpHint('要从网站地址打开本页才能打包（直接双击文件打开不行）。');
+    setWpMsg('打包没成功：把这份 html 放到网站上，用网址打开再点一次。');
+    return false;
+  }
+  downloadBlob(blob, d.code + '.html');
+  wpHint('已下载 ' + d.code + '.html —— 把这个文件和 ' + fmtCode(d.code) + ' 一起发给我。');
+  setWpMsg('贺卡码 ' + fmtCode(d.code) + ' 已生成 · 贺卡文件已下载（' + ph.length + ' 张照片）', true);
+  return true;
+}
+
+/* ================================================================
+   13 · 本地存档
+   ================================================================ */
+function loadStore() {
+  try {
+    var raw = localStorage.getItem(GATE.storeKey);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function saveStore(obj) {
+  try { localStorage.setItem(GATE.storeKey, JSON.stringify(obj)); } catch (e) {}
+}
+
+/* ================================================================
+   14 · 把内容写进贺卡
+   ================================================================ */
+function refreshCardTextures() {
+  var oldC = MAT.cover ? MAT.cover.map : null;
+  var oldI = MAT.inside ? MAT.inside.map : null;
+  var aniso = (typeof renderer !== 'undefined' && renderer && renderer.capabilities)
+    ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
+
+  var tc = new THREE.CanvasTexture(makeCoverCanvas());
+  tc.encoding = THREE.sRGBEncoding; tc.anisotropy = aniso;
+  var ti = new THREE.CanvasTexture(makeInsideCanvas());
+  ti.encoding = THREE.sRGBEncoding; ti.anisotropy = aniso;
+
+  if (MAT.cover) { MAT.cover.map = tc; MAT.cover.emissiveMap = tc; MAT.cover.needsUpdate = true; }
+  if (MAT.inside) { MAT.inside.map = ti; MAT.inside.emissiveMap = ti; MAT.inside.needsUpdate = true; }
+  TEX.cover = tc; TEX.inside = ti;
+
+  if (oldC && oldC.dispose) oldC.dispose();
+  if (oldI && oldI.dispose) oldI.dispose();
+}
+
+function refreshAge() {
+  if (!ageSprite || !cakeGroup) return;
+  var py = ageSprite.position.y;
+  if (ageSprite.parent) ageSprite.parent.remove(ageSprite);
+  if (ageSprite.material) {
+    if (ageSprite.material.map) ageSprite.material.map.dispose();
+    ageSprite.material.dispose();
+  }
+  ageSprite = makeTextSprite(String(CONFIG.age), 300, '#ffe7bd');
+  ageSprite.position.set(0, py || 1.46, 0);
+  ageSprite.scale.set(0.001, 0.001, 1);
+  cakeGroup.add(ageSprite);
+}
+
+function refreshBrand() {
+  var b = document.getElementById('brandName');
+  if (b) b.textContent = String(CONFIG.name || '').toUpperCase();
+  document.title = '生日快乐，' + CONFIG.name;
+}
+
+function applyContent(name, age, wish, code) {
+  CONFIG.name = name;
+  CONFIG.age = age;
+  CONFIG.wish = wish;
+  if (code) PERSON.nonce = code;
+  refreshBrand();
+  if (MAT.cover && MAT.inside) { refreshCardTextures(); refreshAge(); }
+  else if (ageSprite && cakeGroup) { refreshAge(); }
+}
+
+/* ================================================================
+   15 · 第 4 屏：写祝福 → 生成贺卡码
+   ================================================================ */
+function openWishPanel() {
+  var p = $('#wishPanel');
+  if (!p || PERSON.open) return;
+  PERSON.open = true;
+  PAUSE_CH = true;
+  prefillsForm();
+  p.classList.add('on');
+  setHint('');
+}
+
+function hideWishPanel() {
+  var p = $('#wishPanel');
+  if (!p) return;
+  PERSON.open = false;
+  p.classList.remove('on');
+  PAUSE_CH = false;
+}
+
+function wpHint(txt) {
+  var h = $('#wpLinkHint');
+  if (h) h.textContent = txt || '';
+}
+
+function prefillsForm() {
+  var st = loadStore() || {};
+  var nameIn = $('#wpName'), ageIn = $('#wpAge'), wishIn = $('#wpWish');
+  if (!nameIn) return;
+  var src = (st.activated && st.name) ? st : { name: CONFIG.name, age: CONFIG.age, wish: CONFIG.wish };
+  if (!nameIn.value) nameIn.value = src.name || '';
+  if (!ageIn.value) ageIn.value = String(src.age || '');
+  if (!wishIn.value) wishIn.value = src.wish || '';
+
+  if (st.code) {
+    PERSON.nonce = st.code;
+    $('#wpSerial').textContent = fmtCode(st.code);
+    $('#wpCodeBox').hidden = false;
+  }
+  if (st.activated) setWpMsg('这张贺卡已经属于 ' + st.name + '。', true);
+}
+
+function setWpMsg(txt, ok) {
+  var m = $('#wpMsg');
+  if (!m) return;
+  m.textContent = txt || '';
+  m.className = 'wp-msg' + (ok ? ' ok' : '');
+}
+function setAdMsg(txt, ok) {
+  var m = $('#adMsg');
+  if (!m) return;
+  m.textContent = txt || '';
+  m.className = 'wp-msg' + (ok ? ' ok' : '');
+}
+
+function copyText(txt, cb) {
+  var done = function (ok) { if (cb) cb(ok); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(function () { done(true); }, function () { fallback(); });
+  } else fallback();
+
+  function fallback() {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed'; ta.style.opacity = '0'; ta.style.top = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      done(ok);
+    } catch (e) { done(false); }
+  }
+}
+
+function readForm() {
+  var name = ($('#wpName').value || '').trim().replace(/\s+/g, ' ');
+  var age = parseInt(($('#wpAge').value || '').trim(), 10);
+  var wish = ($('#wpWish').value || '').trim();
+  if (!name) { setWpMsg('请填写寿星的名字。'); $('#wpName').focus(); return null; }
+  if (!isFinite(age) || age < 1 || age > 120) { setWpMsg('年龄请填 1 到 120 之间。'); $('#wpAge').focus(); return null; }
+  return { name: name.slice(0, 16), age: age, wish: (wish || P_DEFAULT.wish).slice(0, WISH_MAX) };
+}
+
+function bindWishUI() {
+  var make = $('#wpMake'), copy = $('#wpCopy');
+  if (!make) return;
+
+  // ① 生成贺卡码（纯数字）+ 一段可复制的文字
+  // ① 生成贺卡码：把内容存到网站，只把 8 位码给客户
+  make.addEventListener('click', async function () {
+    var data = readForm();
+    if (!data) return;
+
+    // 照片：先确认没有还在上传的
+    var pend = (typeof photosPending === 'function') ? photosPending() : 0;
+    if (pend > 0) { setWpMsg('照片还在上传，等两秒再点一次。'); return; }
+    data.photos = (typeof photoIds === 'function') ? photoIds() : [];
+
+    if (!PERSON.nonce) PERSON.nonce = makeCode();
+    data.code = PERSON.nonce;
+    PERSON.data = data;
+    PERSON.block = blockOf(data);
+
+    var st = loadStore() || {};
+    saveStore({
+      code: PERSON.nonce,
+      name: st.activated ? st.name : data.name,
+      age: st.activated ? st.age : data.age,
+      wish: st.activated ? st.wish : data.wish,
+      activated: !!st.activated
+    });
+
+    $('#wpSerial').textContent = fmtCode(PERSON.nonce);
+    $('#wpCodeBox').hidden = false;
+    setWpMsg('正在保存贺卡…');
+
+    var ok = await saveCardToSite(data);
+    PERSON.saved = ok;
+
+    if (ok) {
+      PERSON.block = '';                       // 有码就够了，不用再发整段
+      wpHint('把这 8 位码发给我就行，别的不用发。');
+      setWpMsg('贺卡码已生成 —— 把 ' + fmtCode(PERSON.nonce) + ' 发给我。', true);
+    } else {
+      // 网站没有 PHP（比如 GitHub Pages）：打包成贺卡文件，让客户连文件一起发
+      var made = await exportCardFile(data);
+      if (!made) {
+        wpHint('这里存不上（本地打开或网站不支持）—— 点“复制”，把整段文字发给我也一样。');
+        setWpMsg('贺卡码已生成 · 备用：复制整段发给我。', true);
+      }
+    }
+  });
+
+  copy.addEventListener('click', function () {
+    var txt = PERSON.block || ($('#wpSerial').textContent || '');
+    copyText(txt, function (ok) {
+      copy.textContent = ok ? '已复制' : '请手动选择';
+      setTimeout(function () { copy.textContent = '复制'; }, 1600);
+    });
+  });
+
+  $('#wpHeart').addEventListener('click', openAdmin);
+
+  $('#wpLater').addEventListener('click', function () {
+    hideWishPanel();
+    PERSON.shown = false;
+    if (chaptersOn) setChapter(0);
+  });
+}
+
+/* ================================================================
+   16 · 管理模式：客户那段文字 → 二维码
+   ================================================================ */
+function openAdmin() {
+  var a = $('#adminPanel');
+  if (!a) return;
+  a.classList.add('on');
+  $('#adPass').value = '';
+  $('#adPassMsg').textContent = '';
+  $('#adPassView').hidden = false;
+  $('#adWorkView').hidden = true;
+  setTimeout(function () { try { $('#adPass').focus(); } catch (e) {} }, 120);
+}
+function closeAdmin() {
+  var a = $('#adminPanel');
+  if (a) a.classList.remove('on');
+}
+
+function previewClient(raw) {
+  var box = $('#adPrev');
+  if (!box) return null;
+  var d = parseBlock(raw);
+  if (!d) {
+    box.textContent = raw ? '没看懂这段 —— 让客户把「姓名 / 年龄 / 祝福」三行一起发过来。' : '';
+    return null;
+  }
+  var w = d.wish.length > 40 ? d.wish.slice(0, 40) + '…' : d.wish;
+  box.textContent = fmtCode(d.code) + ' · ' + d.name + ' · ' + d.age + ' · ' + w;
+  return d;
+}
+
+/* ================================================================
+   17 · 离线二维码（qrcode 库自带，不联网）
+   ================================================================ */
+function qrDataURL(text) {
+  var q = qrcode(0, 'L');
+  q.addData(text);
+  q.make();
+  var n = q.getModuleCount(), pad = 4, size = n + pad * 2;
+  var scale = Math.max(4, Math.ceil(620 / size));
+  var c = document.createElement('canvas');
+  c.width = c.height = size * scale;
+  var g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#0e0a06';
+  for (var r = 0; r < n; r++) {
+    for (var col = 0; col < n; col++) {
+      if (q.isDark(r, col)) g.fillRect((col + pad) * scale, (r + pad) * scale, scale, scale);
+    }
+  }
+  return { url: c.toDataURL('image/png'), modules: n };
+}
+
+function bindAdminUI() {
+  var go = $('#adPassGo');
+  if (!go) return;
+
+  var enterAdmin = function () {
+    if (($('#adPass').value || '') !== GATE.adminPass) {
+      $('#adPassMsg').textContent = '密码不对。';
+      return;
+    }
+    $('#adPassMsg').textContent = '';
+    $('#adPassView').hidden = true;
+    $('#adWorkView').hidden = false;
+    setTimeout(function () { try { $('#adSerial').focus(); } catch (e) {} }, 150);
+  };
+  go.addEventListener('click', enterAdmin);
+  $('#adPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') enterAdmin(); });
+  $('#adClose').addEventListener('click', closeAdmin);
+  $('#adminPanel').addEventListener('click', function (e) { if (e.target === this) closeAdmin(); });
+
+  // 边输边给个提示
+  $('#adSerial').addEventListener('input', function () {
+    $('#adOut').hidden = true;
+    setAdMsg('');
+    var v = (this.value || '').trim();
+    var dg = v.replace(/\D/g, '');
+    if (/^[0-9 \-]{6,20}$/.test(v) && dg.length >= 6) {
+      $('#adPrev').textContent = '贺卡码 ' + fmtCode(dg) + ' —— 点「生成二维码」';
+      return;
+    }
+    previewClient(v);
+  });
+
+  // ② 8 位贺卡码 → 从网站取回贺卡 → 二维码（码只认数字）
+  $('#adMake').addEventListener('click', async function () {
+    var raw = ($('#adSerial').value || '').trim();
+    var digits = raw.replace(/\D/g, '');
+    var looksCode = /^[0-9 \-]{6,20}$/.test(raw) && digits.length >= 6;
+
+    var d = null, url = '', note = '';
+    $('#adOut').hidden = true;
+
+    if (looksCode) {
+      setAdMsg('正在取贺卡…');
+      d = await loadCardFromSite(digits);
+      if (d) {
+        $('#adPrev').textContent = fmtCode(d.code) + ' · ' + d.name + ' · ' + d.age + ' · '
+          + (d.wish.length > 40 ? d.wish.slice(0, 40) + '…' : d.wish)
+          + (d.photos.length ? ' · ' + d.photos.length + ' 张照片' : '');
+        url = siteBase() ? siteBase() + '#k=' + d.code : '';
+      } else {
+        // 静态网站（GitHub Pages）：按码找同名文件
+        var base = siteBase();
+        if (!base) {
+          setAdMsg('这个页面得放在网站上才能生成二维码。');
+          return;
+        }
+        url = base + digits + '.html';
+        d = { code: digits, name: '', age: 0 };
+        $('#adPrev').textContent = '贺卡码 ' + fmtCode(digits) + ' · 文件版 → ' + digits + '.html';
+        note = '网站上没有存档（纯静态站）：把客户发来的 ' + digits + '.html 传到网站根目录就行。';
+      }
+    } else {
+      d = previewClient(raw);
+      if (!d) { setAdMsg('填 8 位贺卡码，或粘贴客户发来的整段文字。'); return; }
+      url = cardUrlOf(d);
+    }
+
+    if (!url) {
+      setAdMsg('这份文件还没放到网站上，生成不了二维码。把它传到你的网站空间，用那个网址打开本页即可。');
+      return;
+    }
+
+    $('#adCode').textContent = fmtCode(d.code);
+    $('#adOut').hidden = false;
+
+    try {
+      var qr = qrDataURL(url);
+      $('#adQR').innerHTML = '<img alt="贺卡二维码" src="' + qr.url + '">';
+      $('#adSave').setAttribute('href', qr.url);
+      $('#adSave').setAttribute('download', '贺卡二维码-' + d.code + '.png');
+    } catch (e) {
+      $('#adQR').innerHTML = '';
+      setAdMsg('二维码生成失败 —— 换个短一点的祝福语再试。');
+      return;
+    }
+
+    setAdMsg(note ? (note + ' 码已生成。') : ('二维码已生成 · ' + d.name + ' · ' + d.age + ' 岁'), true);
+  });
+}
+
+/* ================================================================
+   18 · 扫码进来：解数字码 → 自动开卡
+   ================================================================ */
+function readHashCard() {
+  var h = (location.hash || '') + '&' + (location.search || '');
+  var m = h.match(/[#?&]c=([0-9]{4,})/);
+  if (!m) return null;
+  var d = null;
+  try { d = JSON.parse(numDec(m[1])); } catch (e) { return null; }
+  if (!d || !d.n) return null;
+  return {
+    name: String(d.n || ''),
+    age: parseInt(d.a, 10) || 0,
+    wish: String(d.w || ''),
+    code: normCode(d.i) || '',
+    photos: String(d.p || '').split('.').filter(function (x) { return /^[0-9A-Za-z]{4,32}$/.test(x); }),
+    ok: true
+  };
+}
+
+function autoOpenFromLink() {
+  var tries = 0;
+  var t = setInterval(function () {
+    tries++;
+    if (typeof stage !== 'undefined' && stage && typeof tick === 'function') {
+      clearInterval(t);
+      // 先让人看清封面上的名字，再自动翻开
+      setTimeout(function () {
+        try { openCard(); } catch (e) {}
+        setTimeout(function () {
+          if (cardOpen && CONFIG.musicOn) setHint('点一下任意处，开启声音');
+        }, 2600);
+      }, 1800);
+      return;
+    }
+    if (tries > 60) clearInterval(t);
+  }, 250);
+}
+
+/* 等 3D 场景搭好再写内容，免得卡面还停在旧名字 */
+function whenStageReady(fn) {
+  var tries = 0;
+  var t = setInterval(function () {
+    tries++;
+    if (typeof MAT !== 'undefined' && MAT && MAT.cover && MAT.inside) { clearInterval(t); fn(); return; }
+    if (tries > 120) { clearInterval(t); fn(); }
+  }, 120);
+}
+
+function applyIncoming(d) {
+  if (!d) {
+    setTimeout(function () { if (!cardOpen) setHint('这张贺卡打不开 —— 问一下发卡的人'); }, 2200);
+    return;
+  }
+  PERSON.fromLink = true;
+  PERSON.shown = true;
+  PERSON.activated = true;
+  PERSON.nonce = d.code;
+  whenStageReady(function () {
+    applyContent(d.name, d.age, d.wish, d.code);
+    saveStore({ code: d.code, name: d.name, age: d.age, wish: d.wish, activated: true });
+    if (d.photos && d.photos.length && window.__hb && window.__hb.addPhotos) {
+      var base = siteBase();
+      var urls = d.photos.map(function (x) {
+        return /^(data:|blob:|https?:)/.test(x) ? x : base + 'photos/' + x + '.jpg';
+      });
+      window.__hb.addPhotos(urls);
+    }
+    autoOpenFromLink();
+  });
+}
+
+/* ================================================================
+   19 · 启动
+   ================================================================ */
+function bootPersonal() {
+  var h = (location.hash || '') + '&' + (location.search || '');
+  var mk = h.match(/[#?&]k=(\d{6,12})/);
+  var fromHash = mk ? null : readHashCard();
+  var st = loadStore();
+  var packed = window.__CARD__;
+
+  if (packed && packed.n) {
+    // 客户打包出来的那份贺卡文件：内容就在文件里，不用联网取
+    applyIncoming({
+      name: String(packed.n || ''),
+      age: parseInt(packed.a, 10) || 0,
+      wish: String(packed.w || ''),
+      code: normCode(packed.i) || '',
+      photos: (packed.ph || []).filter(function (x) { return typeof x === 'string' && x.length > 32; }),
+      ok: true
+    });
+  } else if (mk) {
+    // 扫码进来：按 8 位码去网站取回内容
+    loadCardFromSite(mk[1]).then(applyIncoming);
+  } else if (fromHash && fromHash.ok) {
+    applyIncoming(fromHash);
+  } else if (st && st.activated && st.name) {
+    PERSON.nonce = st.code || '';
+    PERSON.activated = true;
+    applyContent(st.name, st.age || CONFIG.age, st.wish || CONFIG.wish, st.code || '');
+    $('#wpSerial').textContent = fmtCode(PERSON.nonce);
+    $('#wpCodeBox').hidden = false;
+  }
+
+  bindWishUI();
+  bindAdminUI();
+}
+bootPersonal();
+
+// 自检 / 二次开发用
+window.__hb = window.__hb || {};
+window.__hb.gate = {
+  code: function () { return PERSON.nonce ? fmtCode(PERSON.nonce) : ''; },
+  block: function () { return PERSON.block || ''; },
+  makeCode: makeCode,
+  numEnc: numEnc,
+  numDec: numDec,
+  blockOf: blockOf,
+  parseBlock: parseBlock,
+  cardUrl: function (d) { return cardUrlOf(d); },
+  siteBase: siteBase,
+  openAdmin: openAdmin,
+  openWish: openWishPanel,
+  config: CONFIG
+};
+
+</script>
+</body>
+</html>

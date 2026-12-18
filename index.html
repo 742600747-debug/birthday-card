@@ -5053,6 +5053,13 @@ function bindAdminUI() {
         d = { code: digits, name: '', age: 0 };
         $('#adPrev').textContent = '贺卡码 ' + fmtCode(digits) + ' · 文件版 → ' + digits + '.html';
         note = '网站上没有存档（纯静态站）：把客户发来的 ' + digits + '.html 传到网站根目录就行。';
+        // 先探一下这个文件到底在不在，免得扫出来 404
+        try {
+          var hr = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+          if (!hr.ok) note = '注意：网站上还没有 ' + digits + '.html（' + hr.status + '）—— 先把客户发来的这个文件拖进仓库根目录，再把这个二维码发出去，否则扫出来是 404。';
+        } catch (e) {
+          note = '注意：没能确认 ' + digits + '.html 是否已上传 —— 发二维码前先自己点一下这个文件能不能打开。';
+        }
       }
     } else {
       d = previewClient(raw);
