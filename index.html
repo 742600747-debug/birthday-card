@@ -247,11 +247,11 @@
 
   /* 蜡烛全亮后上方浮出的许愿文案 */
   #wishWord{
-    position:fixed;left:0;right:0;bottom:calc(158px + env(safe-area-inset-bottom));z-index:12;
+    position:fixed;left:0;right:0;bottom:calc(176px + env(safe-area-inset-bottom));z-index:12;
     text-align:center;pointer-events:none;opacity:0;
-    font:italic 29px/1.5 "Snell Roundhand","Apple Chancery","STKaiti","KaiTi","PingFang SC",cursive;
+    font:italic 56px/1.4 "Snell Roundhand","Apple Chancery","STKaiti","KaiTi","PingFang SC",cursive;
     color:rgba(250,232,198,.96);letter-spacing:.14em;
-    text-shadow:0 0 22px rgba(255,190,120,.62),0 0 56px rgba(255,150,80,.34);
+    text-shadow:0 0 26px rgba(255,190,120,.66),0 0 68px rgba(255,150,80,.38);
     transition:opacity 1.3s ease;
   }
   #wishWord.on{opacity:1}
@@ -333,7 +333,7 @@
     .wp-msg{font-size:12px}
     .wp-hint{font-size:11px}
     #wpLater{font-size:10px}
-    #wishWord{font-size:22px;bottom:calc(132px + env(safe-area-inset-bottom))}
+    #wishWord{font-size:38px;bottom:calc(146px + env(safe-area-inset-bottom))}
     #hbWord{font-size:24px}
     #navPrev,#navNext{font-size:11px;padding:13px 7px;letter-spacing:.18em}
     .ad-card{width:min(100%,348px)}
@@ -1666,11 +1666,23 @@ function buildCakeGroup() {
 }
 
 /* ---------- 章节切换 ---------- */
+var fadeFast = 0;
 function setChapter(i) {
   chIdx = i; chT0 = clock;
   heartGroup.userData.target = (i === 0) ? 1 : 0;
   singleGroup.userData.target = (i === 1) ? 1 : 0;
   cakeGroup.userData.target = (i === 2) ? 1 : 0;
+
+  // 换屏时旧画面立刻收掉，别让上一屏的影子和新一屏叠在一起
+  fadeFast = clock + 0.9;
+  var _gs = [heartGroup, singleGroup, cakeGroup];
+  for (var _g = 0; _g < _gs.length; _g++) {
+    var _gr = _gs[_g];
+    if (_gr && _gr.userData.target === 0 && _gr.userData.fade > 0.02) {
+      _gr.userData.fade = 0;
+      _gr.visible = false;
+    }
+  }
 
   if (i === 0) replayHeart();
   if (i === 1) { singleIdx = 0; singleFlip = 1; singlePending = -1; singleTouch = clock; bookOpen = false; bookCoverT = 0; rebuildSingle(); }
@@ -2423,7 +2435,7 @@ function tick() {
   var groups = [heartGroup, singleGroup, cakeGroup];
   for (var gi = 0; gi < groups.length; gi++) {
     var g = groups[gi];
-    var f = lerp(g.userData.fade, g.userData.target, Math.min(1, dt * 3.4));
+    var f = lerp(g.userData.fade, g.userData.target, Math.min(1, dt * (clock < fadeFast ? 14 : 3.4)));
     g.userData.fade = f;
     g.visible = f > 0.008;
     if (g.visible) {
