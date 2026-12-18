@@ -307,7 +307,7 @@
     <div class="wp-card">
       <p class="wp-k">最 后 一 步</p>
       <h2 class="wp-h">写下祝福</h2>
-      <p class="wp-sub">填好下面三行，点生成贺卡码。<br>把那段发给我，我会回你一张能扫的二维码。</p>
+      <p class="wp-sub">填好下面三行，点生成贺卡码。<br>把生成的 8 位数字发给我，我会回你一张能扫的二维码。</p>
 
       <label class="wp-f"><span>寿星名字</span>
         <input id="wpName" type="text" maxlength="16" placeholder="填名字" autocapitalize="words" autocomplete="off">
@@ -352,9 +352,9 @@
 
       <div id="adWorkView" hidden>
         <h3>生成贺卡</h3>
-        <p>粘贴客户发来的那一整段。<br>生成的二维码，扫开就是这张贺卡的动画。</p>
+        <p>输入客户发来的 8 位贺卡码。<br>生成的二维码，扫开就是这张贺卡的动画。</p>
         <label class="wp-f"><span>客户的贺卡码</span>
-          <textarea id="adSerial" maxlength="2000" placeholder="例如 1357 2468（贴整段文字也行）" style="min-height:64px"></textarea>
+          <textarea id="adSerial" maxlength="2000" placeholder="例如 1357 2468" style="min-height:64px"></textarea>
         </label>
         <p class="ad-prev" id="adPrev"></p>
         <button class="wp-go" id="adMake" type="button">生成二维码</button>
@@ -1715,55 +1715,19 @@ function fileToPhoto(file) {
   });
 }
 
-/* ---------- 把照片传到你自己的网站空间（和 up.php 一起放） ----------
-   二维码只有 2.9KB，装不下照片，所以照片先存到网上，
-   二维码里只带照片编号，收卡人扫码时按编号取图。 */
-var UP_URL = 'up.php';          // 上传接口，和 birthday-3d.html 放同一目录
-var UPLOADING = 0;              // 正在上传的张数
+/* ---------- 照片不再单独上传 ----------
+   照片在点「生成贺卡码」时压缩成 dataURL，和祝福一起存进云端那一行，
+   客户不需要传文件，也不需要任何上传接口。这里保留同名函数只是占位。 */
+var UPLOADING = 0;              // 永远为 0
 
 function uploadPhoto(p) {
-  if (!p || p.id || !/^blob:/.test(String(p.full || ''))) return Promise.resolve(p && p.id || '');
-  if (!/^https?:/.test(location.protocol)) return Promise.resolve('');
-  UPLOADING++;
+  if (p) p.local = true;
   updateDock();
-  return new Promise(function (resolve) {
-    var img = new Image();
-    img.onload = function () {
-      var max = 1400;
-      var k = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-      var w = Math.max(1, Math.round((img.naturalWidth || 1) * k));
-      var h = Math.max(1, Math.round((img.naturalHeight || 1) * k));
-      var c = makeCanvas(w, h);
-      c.getContext('2d').drawImage(img, 0, 0, w, h);
-      var data = c.toDataURL('image/jpeg', 0.85);
-      fetch(UP_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-        body: 'data=' + encodeURIComponent(data)
-      }).then(function (r) { return r.json(); })
-        .then(function (o) { resolve(o && o.ok && o.id ? String(o.id) : ''); })
-        .catch(function () { resolve(''); });
-    };
-    img.onerror = function () { resolve(''); };
-    img.src = p.full;
-  }).then(function (id) {
-    UPLOADING--;
-    if (id) p.id = id;
-    else p.upErr = true;          // 网站没有 up.php（纯静态站）：标记一下，别再等它
-    updateDock();
-    return id;
-  });
+  return Promise.resolve('');
 }
 
-/* 还有几张没传完 / 没传上 */
-function photosPending() {
-  var n = 0;
-  for (var i = 0; i < PHOTOS.length; i++) {
-    var p = PHOTOS[i];
-    if (/^blob:/.test(String(p.full || '')) && !p.id && !p.upErr) n++;
-  }
-  return n;
-}
+/* 还有几张没处理完（已经没有上传这一步了） */
+function photosPending() { return 0; }
 function photoIds() {
   var out = [];
   for (var i = 0; i < PHOTOS.length; i++) if (PHOTOS[i].id) out.push(PHOTOS[i].id);
@@ -1772,7 +1736,7 @@ function photoIds() {
 
 function updateDock() {
   var n = PHOTOS.length;
-  if (UPLOADING > 0) { $('#dockCount').textContent = '上传照片中…'; return; }
+  if (UPLOADING > 0) { $('#dockCount').textContent = '处理照片中…'; return; }
   $('#dockCount').textContent = n ? (n + ' 张照片') : '还没有照片';
 }
 
@@ -1798,9 +1762,6 @@ $('#fileIn').addEventListener('change', async function (e) {
     if (p) { PHOTOS.push(p); fresh.push(p); }
   }
   e.target.value = '';
-  applyPhotosChanged();
-  // 传到网站上，拿回照片编号（二维码里带的就是这些编号）
-  for (var j = 0; j < fresh.length; j++) await uploadPhoto(fresh[j]);
   applyPhotosChanged();
 });
 
@@ -4601,50 +4562,51 @@ function cardUrlOf(d) {
    作者输码 → 取回来 → 生成二维码（二维码里只有 #k=<码>，很短）
    寿星扫码 → 打开页面 → 按码取回内容 → 播动画
    ================================================================ */
-var CARD_API = 'card.php';
+/* 云端：Supabase 免费数据库（GitHub 登录即可，不用买服务器）
+   表 cards：code（8 位数字，主键）+ data（姓名/年龄/祝福/照片dataURL） */
+var SB_URL = 'https://ihjkwpvmypnggvantdwf.supabase.co';
+var SB_KEY = 'sb_publishable_z2dI2VgpyF2anwa7KY54Vg_zNzzkKmQ';
 
-function cardBody(d) {
-  return JSON.stringify({
-    n: String(d.name || '').slice(0, 16),
-    a: parseInt(d.age, 10) || 0,
-    w: String(d.wish || '').slice(0, WISH_MAX),
-    i: normCode(d.code),
-    p: (d.photos || []).join('.')
-  });
+function sbHeaders(extra) {
+  var h = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
+  if (extra) for (var k in extra) h[k] = extra[k];
+  return h;
 }
 
-function saveCardToSite(d) {
-  return new Promise(function (resolve) {
-    if (!/^https?:/.test(location.protocol)) { resolve(false); return; }
-    var body = 'c=' + encodeURIComponent(d.code) + '&data=' + encodeURIComponent(cardBody(d));
-    fetch(CARD_API, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: body
-    }).then(function (r) { return r.json(); })
-      .then(function (o) { resolve(!!(o && o.ok)); })
-      .catch(function () { resolve(false); });
-  });
+/* 存：同一个号码再点一次就覆盖（换新照片也覆盖） */
+function saveCardToSite(d, photos) {
+  if (!/^https?:/.test(location.protocol)) return Promise.resolve(false);
+  var row = [{
+    code: String(d.code),
+    data: { n: d.name, a: d.age, w: d.wish, i: d.code, ph: photos || [] }
+  }];
+  return fetch(SB_URL + '/rest/v1/cards', {
+    method: 'POST',
+    headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+    body: JSON.stringify(row)
+  }).then(function (r) { return r.ok; })
+    .catch(function () { return false; });
 }
 
+/* 取：管理模式按号码取，寿星扫码也按号码取 */
 function loadCardFromSite(code) {
-  return new Promise(function (resolve) {
-    var c = normCode(code);
-    if (!c) { resolve(null); return; }
-    fetch(CARD_API + '?c=' + encodeURIComponent(c), { cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw 0; return r.json(); })
-      .then(function (o) {
-        if (!o || !o.n) { resolve(null); return; }
-        resolve({
-          name: String(o.n || '').slice(0, 16),
-          age: parseInt(o.a, 10) || 0,
-          wish: String(o.w || ''),
-          code: normCode(o.i || c) || c,
-          photos: String(o.p || '').split('.').filter(function (x) { return /^[0-9A-Za-z]{4,32}$/.test(x); })
-        });
-      })
-      .catch(function () { resolve(null); });
-  });
+  var c = normCode(code);
+  if (!c) return Promise.resolve(null);
+  return fetch(SB_URL + '/rest/v1/cards?code=eq.' + encodeURIComponent(c) + '&select=data',
+    { cache: 'no-store', headers: sbHeaders() })
+    .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+    .then(function (arr) {
+      var o = arr && arr[0] && arr[0].data;
+      if (!o || !o.n) return null;
+      return {
+        name: String(o.n || '').slice(0, 16),
+        age: parseInt(o.a, 10) || 0,
+        wish: String(o.w || ''),
+        code: normCode(o.i || c) || c,
+        photos: (o.ph || []).filter(function (x) { return typeof x === 'string' && x.length > 32; })
+      };
+    })
+    .catch(function () { return null; });
 }
 
 /* ================================================================
@@ -4877,15 +4839,14 @@ function bindWishUI() {
   var make = $('#wpMake'), copy = $('#wpCopy');
   if (!make) return;
 
-  // ① 生成贺卡码（纯数字）+ 一段可复制的文字
-  // ① 生成贺卡码：把内容存到网站，只把 8 位码给客户
+  // ① 生成贺卡码：照片 + 祝福存到云上，只把 8 位数字给客户带走
   make.addEventListener('click', async function () {
     var data = readForm();
     if (!data) return;
 
-    // 照片：先确认没有还在上传的
+    // 照片：先确认没有还在处理的
     var pend = (typeof photosPending === 'function') ? photosPending() : 0;
-    if (pend > 0) { setWpMsg('照片还在上传，等两秒再点一次。'); return; }
+    if (pend > 0) { setWpMsg('照片还在处理，等两秒再点一次。'); return; }
     data.photos = (typeof photoIds === 'function') ? photoIds() : [];
 
     if (!PERSON.nonce) PERSON.nonce = makeCode();
@@ -4904,27 +4865,26 @@ function bindWishUI() {
 
     $('#wpSerial').textContent = fmtCode(PERSON.nonce);
     $('#wpCodeBox').hidden = false;
-    setWpMsg('正在保存贺卡…');
+    setWpMsg('正在把照片和祝福存到云上…');
+    try { make.disabled = true; } catch (e) {}
 
-    var ok = await saveCardToSite(data);
+    var ph = [];
+    try { ph = await photoFileUrls(); } catch (e) { ph = []; }
+
+    var ok = await saveCardToSite(data, ph);
     PERSON.saved = ok;
+    try { make.disabled = false; } catch (e) {}
 
     if (ok) {
-      PERSON.block = '';                       // 有码就够了，不用再发整段
-      wpHint('把这 8 位码发给我就行，别的不用发。');
-      setWpMsg('贺卡码已生成 —— 把 ' + fmtCode(PERSON.nonce) + ' 发给我。', true);
+      wpHint('把这 8 位数字发给我就行 —— 不用发照片，也不用发文件。');
+      setWpMsg('贺卡码 ' + fmtCode(PERSON.nonce) + ' 已生成 · 含 ' + ph.length + ' 张照片', true);
     } else {
-      // 网站没有 PHP（比如 GitHub Pages）：打包成贺卡文件，让客户连文件一起发
-      var made = await exportCardFile(data);
-      if (!made) {
-        wpHint('这里存不上（本地打开或网站不支持）—— 点“复制”，把整段文字发给我也一样。');
-        setWpMsg('贺卡码已生成 · 备用：复制整段发给我。', true);
-      }
+      setWpMsg('没存上：网络断了一下，再点一次「生成贺卡码」就行。');
     }
   });
 
   copy.addEventListener('click', function () {
-    var txt = PERSON.block || ($('#wpSerial').textContent || '');
+    var txt = PERSON.nonce ? String(PERSON.nonce) : (($('#wpSerial').textContent || '').replace(/\D/g, ''));
     copyText(txt, function (ok) {
       copy.textContent = ok ? '已复制' : '请手动选择';
       setTimeout(function () { copy.textContent = '复制'; }, 1600);
@@ -5042,24 +5002,13 @@ function bindAdminUI() {
           + (d.wish.length > 40 ? d.wish.slice(0, 40) + '…' : d.wish)
           + (d.photos.length ? ' · ' + d.photos.length + ' 张照片' : '');
         url = siteBase() ? siteBase() + '#k=' + d.code : '';
-      } else {
-        // 静态网站（GitHub Pages）：按码找同名文件
-        var base = siteBase();
-        if (!base) {
-          setAdMsg('这个页面得放在网站上才能生成二维码。');
+        if (!url) {
+          setAdMsg('这个页面得用网址打开才能生成二维码。');
           return;
         }
-        url = base + digits + '.html';
-        d = { code: digits, name: '', age: 0 };
-        $('#adPrev').textContent = '贺卡码 ' + fmtCode(digits) + ' · 文件版 → ' + digits + '.html';
-        note = '网站上没有存档（纯静态站）：把客户发来的 ' + digits + '.html 传到网站根目录就行。';
-        // 先探一下这个文件到底在不在，免得扫出来 404
-        try {
-          var hr = await fetch(url, { method: 'HEAD', cache: 'no-store' });
-          if (!hr.ok) note = '注意：网站上还没有 ' + digits + '.html（' + hr.status + '）—— 先把客户发来的这个文件拖进仓库根目录，再把这个二维码发出去，否则扫出来是 404。';
-        } catch (e) {
-          note = '注意：没能确认 ' + digits + '.html 是否已上传 —— 发二维码前先自己点一下这个文件能不能打开。';
-        }
+      } else {
+        setAdMsg('云上没有这个号码 —— 让客户再点一次「生成贺卡码」，或核对一下数字。');
+        return;
       }
     } else {
       d = previewClient(raw);
