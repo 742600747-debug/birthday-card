@@ -245,6 +245,17 @@
   #coverHeart:hover,#coverHeart:active{color:rgba(255,178,148,.85);transform:scale(1.14)}
   body.viewer #coverHeart{display:none!important}
 
+  /* 蜡烛全亮后上方浮出的许愿文案 */
+  #wishWord{
+    position:fixed;left:0;right:0;bottom:calc(150px + env(safe-area-inset-bottom));z-index:12;
+    text-align:center;pointer-events:none;opacity:0;
+    font:italic 20px/1.6 "Snell Roundhand","Apple Chancery","STKaiti","KaiTi","PingFang SC",cursive;
+    color:rgba(247,228,192,.94);letter-spacing:.16em;
+    text-shadow:0 0 18px rgba(255,190,120,.55),0 0 44px rgba(255,150,80,.28);
+    transition:opacity 1.3s ease;
+  }
+  #wishWord.on{opacity:1}
+
   /* ---------- 管理员模式 ---------- */
   #adminPanel{
     position:fixed;inset:0;z-index:34;display:none;align-items:center;justify-content:center;
@@ -290,6 +301,7 @@
     .wp-msg{font-size:12px}
     .wp-hint{font-size:11px}
     #wpLater{font-size:10px}
+    #wishWord{font-size:16px;bottom:calc(128px + env(safe-area-inset-bottom))}
     .ad-card{width:min(100%,348px)}
     .ad-card > div > p{font-size:12px;line-height:1.7}
     .ad-prev{font-size:11px}
@@ -312,6 +324,7 @@
   <div id="vig"></div>
   <div id="grain"></div>
   <div id="coverHeart" role="button" aria-label="管理模式" title="♥">♥</div>
+  <div id="wishWord">许个愿吧！</div>
 
   <div class="topbar">
     <div class="brand">生日快乐 <b id="brandName">CECILIA</b></div>
@@ -808,12 +821,13 @@ var PHOTOS = [];                 // 使用者上传的照片
 var TEX = {};
 var clock = 0, lastT = 0;
 var openP = 0, cardOpen = false;
-var chaptersOn = false, chIdx = -1, chT0 = 0, chDur = [16000, 999999, 21000];
+var chaptersOn = false, chIdx = -1, chT0 = 0, chDur = [16000, 999999, 26000];
 var singleIdx = 0;               // 第 2 章正在看第几张
 var singleFlip = 1;              // 翻页进度：0→1 完成一次切换
 var singlePending = -1;          // 翻到一半要换上的那张
 var singleTouch = 0;             // 最后一次点/翻的时间（没人点就自动翻）
 var cakeT0 = 0, ageP = 0;
+var cakeWishAt = -1, blowAt = -1, blowP = 0;   // 许愿文案出现时间 / 吹蜡烛时间 / 吹灭进度
 var photoMeshes = [];            // 可点击放大的照片
 var cardMats = [];               // 贺卡材质（进入章节后整体淡出）
 var MAT = { cover: null, inside: null };   // 封面 / 内页材质（授权后重绘贴图用）
@@ -1174,7 +1188,7 @@ function bookPageCanvas(srcCanvas, side) {
     g.fillStyle = 'rgba(240,222,192,.42)';
     g.font = '500 22px "PingFang SC","Microsoft YaHei",sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('等 你 的 照 片', W / 2, top + ph / 2);
+    g.fillText('回忆待记录', W / 2, top + ph / 2);
   }
   g.restore();
 
@@ -1623,7 +1637,19 @@ function setChapter(i) {
 
   if (i === 0) replayHeart();
   if (i === 1) { singleIdx = 0; singleFlip = 1; singlePending = -1; singleTouch = clock; bookOpen = false; bookCoverT = 0; rebuildSingle(); }
-  if (i === 2) { cakeT0 = clock; ageP = 0; for (var k = 0; k < candles.length; k++) candles[k].lit = false; }
+  if (i === 2) {
+    cakeT0 = clock; ageP = 0; cakeWishAt = -1; blowAt = -1; blowP = 0;
+    for (var k = 0; k < candles.length; k++) {
+      var cd = candles[k];
+      cd.lit = false;
+      cd.flame.scale.set(0.001, 0.001, 1);
+      cd.flame.material.opacity = 0;
+      if (cd.halo) cd.halo.material.opacity = 0;
+    }
+  } else {
+    var wwx = $('#wishWord');
+    if (wwx) wwx.classList.remove('on');
+  }
 
   $('#capWrap').classList.toggle('on', i === 1);
   var dots = $('#dots').children;
@@ -2401,21 +2427,37 @@ function tick() {
     if (ringPts) { ringPts.rotation.z = Math.sin(clock * 0.3) * 0.015; }
   }
 
-  // 第 3 章：蜡烛一根根点起来 → 年龄浮现
+  // 第 3 章：蜡烛一根根点起来 → 年龄浮现 → 许愿 13 秒后吹灭
   if (cakeGroup.userData.fade > 0.05) {
     var t = clock - cakeT0;
     var lit = 0;
+    var bd = 1 - blowP;
     for (var ci = 0; ci < candles.length; ci++) {
       var c = candles[ci];
       if (t > 0.9 + ci * 0.62) {
         c.lit = true; lit++;
         var s = 1 + Math.sin(clock * 9 + c.flame.userData.seed) * 0.09;
-        c.flame.scale.set(0.11 * s, 0.175 * s, 1);
-        c.flame.material.opacity = 0.92 * cakeGroup.userData.fade;
-        if (c.halo) c.halo.material.opacity = (0.3 + Math.sin(clock * 7 + c.flame.userData.seed) * 0.05) * cakeGroup.userData.fade;
+        c.flame.scale.set(Math.max(0.001, 0.11 * s * bd), Math.max(0.001, 0.175 * s * bd), 1);
+        c.flame.material.opacity = 0.92 * bd * cakeGroup.userData.fade;
+        if (c.halo) c.halo.material.opacity = (0.3 + Math.sin(clock * 7 + c.flame.userData.seed) * 0.05) * bd * cakeGroup.userData.fade;
       }
     }
-    cakeLight.intensity = 0.12 + lit * 0.17 + Math.sin(clock * 11) * 0.04;
+    cakeLight.intensity = 0.12 + lit * 0.17 * bd + Math.sin(clock * 11) * 0.04;
+
+    // 全亮 → 屏幕上方浮出一行字；安静 13 秒后蜡烛吹灭
+    if (lit === candles.length) {
+      if (cakeWishAt < 0) {
+        cakeWishAt = clock;
+        var ww = $('#wishWord');
+        if (ww) ww.classList.add('on');
+      }
+      if (blowAt < 0 && clock - cakeWishAt > 13) {
+        blowAt = clock;
+        var ww2 = $('#wishWord');
+        if (ww2) ww2.classList.remove('on');
+      }
+    }
+    if (blowAt > 0) blowP = Math.min(1, (clock - blowAt) / 1.6);
 
     ageP = lerp(ageP, lit === candles.length ? 1 : 0, Math.min(1, dt * 2.0));
     var sc = Math.max(0.001, ageP);
@@ -2434,8 +2476,8 @@ function tick() {
     }
   }
 
-  // 第 3 章：蜡烛全亮、年龄浮现 → 稍等 1.4 秒自动进入第 4 屏（写祝福，只弹一次）
-  if (chaptersOn && chIdx === 2 && cardOpen && ageP > 0.96 && !PERSON.shown && !PERSON.fromLink) {
+  // 第 3 章：许愿、吹灭之后 → 再自动进入第 4 屏（写祝福，只弹一次）
+  if (chaptersOn && chIdx === 2 && cardOpen && blowP >= 1 && !PERSON.shown && !PERSON.fromLink) {
     PERSON.shown = true;
     setTimeout(function () {
       if (typeof openWishPanel === 'function') openWishPanel();
