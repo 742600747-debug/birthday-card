@@ -307,7 +307,7 @@
     <div class="wp-card">
       <p class="wp-k">最 后 一 步</p>
       <h2 class="wp-h">写下祝福</h2>
-      <p class="wp-sub">填好下面三行，点生成贺卡码。<br>把生成的 8 位数字发给我，我会回你一张能扫的二维码。</p>
+      <p class="wp-sub">填好下面三行，点生成贺卡码。<br>把生成的那串数字发给我，我会回你一张能扫的二维码。</p>
 
       <label class="wp-f"><span>寿星名字</span>
         <input id="wpName" type="text" maxlength="16" placeholder="填名字" autocapitalize="words" autocomplete="off">
@@ -352,9 +352,9 @@
 
       <div id="adWorkView" hidden>
         <h3>生成贺卡</h3>
-        <p>输入客户发来的 8 位贺卡码。<br>生成的二维码，扫开就是这张贺卡的动画。</p>
+        <p>输入客户发来的贺卡码。<br>生成的二维码，扫开就是这张贺卡的动画。</p>
         <label class="wp-f"><span>客户的贺卡码</span>
-          <textarea id="adSerial" maxlength="2000" placeholder="例如 1357 2468" style="min-height:64px"></textarea>
+          <textarea id="adSerial" maxlength="2000" placeholder="例如 2026 1218 1127 36" style="min-height:64px"></textarea>
         </label>
         <p class="ad-prev" id="adPrev"></p>
         <button class="wp-go" id="adMake" type="button">生成二维码</button>
@@ -4445,7 +4445,7 @@ var qrcode = function() {
    ================================================================ */
 var GATE = {
   adminPass: 'cbr19960224',       // 管理员密码（想换就改这里）
-  codeLen  : 8,                   // 贺卡码位数（纯数字）
+  codeLen  : 14,                  // 贺卡码位数（年月日时分秒，纯数字）
   storeKey : 'hb3d.personal.v3'   // 本地存档键名
 };
 var WISH_MAX = 90;                // 祝福语上限（越短二维码越好扫）
@@ -4483,38 +4483,36 @@ function numDec(code) {
   } catch (e) { return ''; }
 }
 
-/* 贺卡码：8 位纯数字，第一位不会是 0 */
-function makeCode() {
-  var out = '123456789'.charAt(Math.floor(Math.random() * 9));
-  var pool = '0123456789';
-  if (window.crypto && crypto.getRandomValues) {
-    var buf = new Uint8Array(GATE.codeLen - 1);
-    crypto.getRandomValues(buf);
-    for (var i = 0; i < buf.length; i++) out += pool.charAt(buf[i] % 10);
-  } else {
-    for (var j = 1; j < GATE.codeLen; j++) out += pool.charAt(Math.floor(Math.random() * 10));
-  }
-  return out;
+/* 贺卡码 = 生成这一刻的时间：年月日时分秒，共 14 位
+   例：2026 年 12 月 18 日 11 时 27 分 36 秒 → 20261218112736 */
+function codeAtTime(d) {
+  function p2(n) { return (n < 10 ? '0' : '') + n; }
+  return String(d.getFullYear()) + p2(d.getMonth() + 1) + p2(d.getDate())
+    + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
 }
+function makeCode() { return codeAtTime(new Date()); }
 function fmtCode(c) {
   var s = String(c || '').replace(/\D/g, '');
-  return s.length === 8 ? s.slice(0, 4) + ' ' + s.slice(4) : s;
+  var out = [];
+  for (var i = 0; i < s.length; i += 4) out.push(s.slice(i, i + 4));
+  return out.join(' ');
 }
-function normCode(s) { return String(s || '').replace(/\D/g, '').slice(0, 12); }
+function normCode(s) { return String(s || '').replace(/\D/g, '').slice(0, 14); }
 
-/* 每次生成都换一个没被用过的随机贺卡码（云上已有就再摇一个，最多摇 6 次） */
+/* 生成一个云上还没被占用的码：同一秒里已经有人的话就往后顺延一秒 */
 function freshCode() {
   var tries = 0;
+  var base = Date.now();
   return new Promise(function (resolve) {
     (function go() {
       tries++;
-      var c = makeCode();
+      var c = codeAtTime(new Date(base + (tries - 1) * 1000));
       loadCardFromSite(c).then(function (hit) {
         if (!hit) { resolve(c); return; }
-        if (tries >= 6) { resolve(makeCode()); return; }
+        if (tries >= 8) { resolve(codeAtTime(new Date(Date.now() + tries * 1000))); return; }
         go();
       }, function () {
-        resolve(c);
+        resolve(codeAtTime(new Date(base + (tries - 1) * 1000)));
       });
     })();
   });
@@ -4807,6 +4805,17 @@ function refreshBrand() {
   document.title = '生日快乐，' + CONFIG.name;
 }
 
+/* 扫开别的人贺卡时，先清掉页面里自带的名字，等云上的内容到位再写上去 */
+function blankBrand() {
+  CONFIG.name = '';
+  var b = document.getElementById('brandName');
+  if (b) b.textContent = '';
+  try { document.title = '生日快乐'; } catch (e) {}
+  try {
+    if (MAT.cover && MAT.inside) refreshCardTextures();
+  } catch (e) {}
+}
+
 function applyContent(name, age, wish, code) {
   CONFIG.name = name;
   CONFIG.age = age;
@@ -4949,7 +4958,7 @@ function bindWishUI() {
           + ' 张照片没读出来 —— 再点一次「生成贺卡码」补上就行。');
         return;
       }
-      wpHint('把这 8 位数字发给我就行 —— 不用发照片，也不用发文件。');
+      wpHint('把这串数字发给我就行 —— 不用发照片，也不用发文件。');
       setWpMsg('贺卡码 ' + fmtCode(PERSON.nonce) + ' 已生成 · 含 ' + ph.length + ' 张照片', true);
     } else {
       setWpMsg('没存上：网络断了一下，再点一次「生成贺卡码」就行。');
@@ -5085,7 +5094,7 @@ function bindAdminUI() {
       }
     } else {
       d = previewClient(raw);
-      if (!d) { setAdMsg('填 8 位贺卡码，或粘贴客户发来的整段文字。'); return; }
+      if (!d) { setAdMsg('填客户的贺卡码，或粘贴客户发来的整段文字。'); return; }
       url = cardUrlOf(d);
     }
 
@@ -5191,7 +5200,7 @@ function applyIncoming(d) {
    ================================================================ */
 function bootPersonal() {
   var h = (location.hash || '') + '&' + (location.search || '');
-  var mk = h.match(/[#?&]k=(\d{6,12})/);
+  var mk = h.match(/[#?&]k=(\d{6,14})/);
   var fromHash = mk ? null : readHashCard();
   var st = loadStore();
   var packed = window.__CARD__;
@@ -5207,7 +5216,8 @@ function bootPersonal() {
       ok: true
     });
   } else if (mk) {
-    // 扫码进来：按 8 位码去网站取回内容
+    // 扫码进来：先把默认名字擦掉（免得闪一下别人的名字），再按码去网站取回内容
+    blankBrand();
     loadCardFromSite(mk[1]).then(applyIncoming);
   } else if (fromHash && fromHash.ok) {
     applyIncoming(fromHash);
