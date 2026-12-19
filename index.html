@@ -6234,13 +6234,11 @@ function bootPersonal() {
   bindWishUI();
   bindAdminUI();
 
-  // 网址捷径：?wish=1 直接打开「写下祝福」，?admin=1 / #admin 直接打开管理模式
+  // 网址捷径：?admin=1 / #admin 直接打开管理模式（「写下祝福」只在最后一步出现，不做首屏捷径）
   (function () {
     var q = (location.search || '').toLowerCase();
     var h = (location.hash || '').toLowerCase();
-    if (q.indexOf('wish=1') >= 0) {
-      setTimeout(function () { try { openWishPanel(); } catch (e) {} }, 400);
-    } else if (q.indexOf('admin=1') >= 0 || h === '#admin') {
+    if (q.indexOf('admin=1') >= 0 || h === '#admin') {
       setTimeout(function () { try { openAdmin(); } catch (e) {} }, 400);
     }
   })();
